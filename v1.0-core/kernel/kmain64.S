@@ -412,7 +412,7 @@ fw_cfg_try:
     bswap %ecx
     testl %ecx, %ecx
     jz 9f
-    cmpl $65536, %ecx
+    cmpl $524288, %ecx
     ja 9f
     movw $0x510, %dx
     outw %ax, %dx
@@ -1342,6 +1342,6 @@ next_page: .skip 8
 vfs_off: .skip 32
 vfs_data: .skip 4096
 ata_buf: .skip 512
-bar_buf: .skip 65536
+bar_buf: .skip 524288
 fw_entry: .skip 64
 idt_desc: .skip 10
