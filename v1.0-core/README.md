@@ -30,6 +30,24 @@
 
 ## M3：最小 VFS（已完成）
 
+## M4：可写 VFS（进行中）
+
+- `hello.txt` 数据移到可写 BSS；
+- `write(fd=3)` 写入；
+- `seek(fd=3)` 重置 offset；
+- `read(fd=3)` 读回；
+- 用户态裸机器码验证：`open -> write "VFS2 OK" -> seek -> read -> write stdout`。
+
+串口：
+
+```text
+MeowOS v1.0 x86_64 M4: writable VFS
+PMM 00300000
+VFS2 OK
+```
+
+目录、mkdir/readdir、多文件 inode 表还没做喵。
+
 内核里有一个只读 RAM 文件喵：
 
 ```text

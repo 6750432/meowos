@@ -297,11 +297,27 @@ syscall_entry:
     je sys_read
     cmpl $5, %eax
     je sys_close
+    cmpl $9, %eax
+    je sys_seek
     movq $-1, %rax
     iretq
 
 sys_write:
+    cmpl $1, %ebx
+    je 3f
+    cmpl $3, %ebx
+    jne 4f
     movl %edx, %r8d
+    movl %edx, %r9d
+    movl %ecx, %esi
+    lea vfs_data(%rip), %rdi
+    movl %edx, %ecx
+    cld
+    rep movsb
+    movl %r9d, vfs_size(%rip)
+    movl %r9d, %eax
+    iretq
+3:  movl %edx, %r8d
     movl %edx, %r9d
     movl %ecx, %esi
 1:  testl %r8d, %r8d
@@ -313,6 +329,8 @@ sys_write:
     jmp 1b
 2:  movl %r9d, %eax
     iretq
+4:  movq $-1, %rax
+    iretq
 
 sys_open:
     movl %ebx, %edi
@@ -321,6 +339,7 @@ sys_open:
     cld
     repe cmpsb
     jne 1f
+    movl $0, vfs_off(%rip)
     movl $3, %eax
     iretq
 1:  movq $-1, %rax
@@ -328,23 +347,36 @@ sys_open:
 
 sys_read:
     cmpl $3, %ebx
-    jne 1f
+    jne 3f
+    movl vfs_size(%rip), %r8d
+    subl vfs_off(%rip), %r8d
+    cmpl %edx, %r8d
+    jbe 1f
     movl %edx, %r8d
-    cmpl $vfs_len, %r8d
-    jbe 2f
-    movl $vfs_len, %r8d
-2:  movl %ecx, %edi
-    lea vfs_data(%rip), %rsi
+1:  lea vfs_data(%rip), %rsi
+    movl vfs_off(%rip), %eax
+    addq %rax, %rsi
+    movl %ecx, %edi
     movl %r8d, %ecx
     cld
     rep movsb
+    addl %r8d, vfs_off(%rip)
     movl %r8d, %eax
     iretq
-1:  movq $-1, %rax
+3:  movq $-1, %rax
     iretq
 
 sys_close:
     xorl %eax, %eax
+    iretq
+
+sys_seek:
+    cmpl $3, %ebx
+    jne 1f
+    movl %ecx, vfs_off(%rip)
+    xorl %eax, %eax
+    iretq
+1:  movq $-1, %rax
     iretq
 
 sys_exit:
@@ -402,26 +434,40 @@ irq_eoi:
 .section .rodata
 .align 8
 user_code:
-    .byte 0xB8,0x03,0x00,0x00,0x00      /* mov eax,3 (open) */
-    .byte 0xBB,0x00,0x01,0x18,0x00      /* mov ebx,0x180100 */
-    .byte 0x31,0xC9                      /* xor ecx,ecx */
-    .byte 0xCD,0x80                      /* int 0x80 */
-    .byte 0x89,0xC3                      /* mov ebx,eax */
-    .byte 0xB8,0x04,0x00,0x00,0x00      /* mov eax,4 (read) */
-    .byte 0xB9,0x00,0x10,0x18,0x00      /* mov ecx,0x181000 */
-    .byte 0xBA,0x40,0x00,0x00,0x00      /* mov edx,64 */
-    .byte 0xCD,0x80                      /* int 0x80 */
-    .byte 0x89,0xC2                      /* mov edx,eax */
-    .byte 0xB8,0x01,0x00,0x00,0x00      /* mov eax,1 (write) */
-    .byte 0xBB,0x01,0x00,0x00,0x00      /* mov ebx,1 */
-    .byte 0xB9,0x00,0x10,0x18,0x00      /* mov ecx,0x181000 */
-    .byte 0xCD,0x80                      /* int 0x80 */
-    .byte 0xB8,0x02,0x00,0x00,0x00      /* mov eax,2 (exit) */
-    .byte 0xCD,0x80                      /* int 0x80 */
-    .byte 0xEB,0xFE                      /* jmp $ */
+    .byte 0xB8,0x03,0x00,0x00,0x00      /* open */
+    .byte 0xBB,0x00,0x01,0x18,0x00      /* path 0x180100 */
+    .byte 0x31,0xC9
+    .byte 0xCD,0x80
+    .byte 0x89,0xC3                      /* fd */
+    .byte 0xB8,0x01,0x00,0x00,0x00      /* write */
+    .byte 0xB9,0x00,0x02,0x18,0x00      /* msg 0x180200 */
+    .byte 0xBA,0x08,0x00,0x00,0x00
+    .byte 0xCD,0x80
+    .byte 0xB8,0x09,0x00,0x00,0x00      /* seek */
+    .byte 0x31,0xC9
+    .byte 0x31,0xD2
+    .byte 0xCD,0x80
+    .byte 0xB8,0x04,0x00,0x00,0x00      /* read */
+    .byte 0xB9,0x00,0x10,0x18,0x00
+    .byte 0xBA,0x08,0x00,0x00,0x00
+    .byte 0xCD,0x80
+    .byte 0x89,0xC2
+    .byte 0xB8,0x01,0x00,0x00,0x00      /* write stdout */
+    .byte 0xBB,0x01,0x00,0x00,0x00
+    .byte 0xB9,0x00,0x10,0x18,0x00
+    .byte 0xCD,0x80
+    .byte 0xB8,0x02,0x00,0x00,0x00      /* exit */
+    .byte 0xCD,0x80
+    .byte 0xEB,0xFE
     .fill (0x100 - (. - user_code)),1,0x90
 user_path:
     .asciz "hello.txt"
+    .fill (0x200 - (. - user_code)),1,0x90
+user_msg:
+    .ascii "VFS2 OK\n"
+user_end:
+.equ user_len, user_end - user_code
+
 user_end:
 .equ user_len, user_end - user_code
 
@@ -429,9 +475,7 @@ user_end:
 .equ user_len, user_end - user_code
 
 vfs_name: .asciz "hello.txt"
-vfs_data: .ascii "Hello from MeowFS VFS!\n"
-vfs_len = . - vfs_data
-msg_m1: .asciz "MeowOS v1.0 x86_64 M3: VFS syscalls\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M4: writable VFS\n"
 msg_pmm: .asciz "PMM "
 msg_exc: .asciz "EXC "
 
@@ -467,4 +511,7 @@ tss: .skip 104
 .align 8
 ticks: .skip 8
 next_page: .skip 8
+vfs_size: .skip 4
+vfs_off: .skip 4
+vfs_data: .skip 512
 idt_desc: .skip 10
