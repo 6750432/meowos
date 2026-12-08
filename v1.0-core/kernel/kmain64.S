@@ -582,7 +582,7 @@ tsc_wait:
     rdtsc
     shlq $32, %rdx
     orq %rdx, %rax
-    addq $250000000, %rax
+    addq $800000000, %rax
     movq %rax, %r8
 1:  rdtsc
     shlq $32, %rdx
