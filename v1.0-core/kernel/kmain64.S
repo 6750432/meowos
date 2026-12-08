@@ -104,26 +104,52 @@ kmain64:
     call ata_init
     testl %eax, %eax
     jz ata_none
-    /* read 64 KiB from LBA0 */
-    xorl %r8d, %r8d
-    lea bar_buf(%rip), %rsi
-fw_loaded:
-    cmpl $0x31524142, bar_buf(%rip)
-    jne ata_none
-    call bar_play
-    jmp ata_done
-
-ata_load_loop:
-    movl %r8d, %edi
+    xorl %edi, %edi
+    lea ata_buf(%rip), %rsi
     call ata_read_sector
     testl %eax, %eax
     jz ata_none
-    addq $512, %rsi
-    incl %r8d
-    cmpl $128, %r8d
-    jb ata_load_loop
-    cmpl $0x31524142, bar_buf(%rip)
+    cmpl $0x31524142, ata_buf(%rip)
     jne ata_read_vfs
+    lea msg_ata0(%rip), %rsi
+    call serial_puts
+    movl 12+ata_buf(%rip), %r9d
+    testl %r9d, %r9d
+    jz ata_none
+    addl $511, %r9d
+    shrl $9, %r9d
+    lea ata_buf(%rip), %rsi
+    lea bar_buf(%rip), %rdi
+    movl $64, %ecx
+    cld
+    rep movsq
+    movl $1, %r8d
+ata_load_loop:
+    cmpl %r9d, %r8d
+    jae ata_bar_loaded
+    movl %r8d, %edi
+    lea ata_buf(%rip), %rsi
+    call ata_read_sector
+    testl %eax, %eax
+    jz ata_none
+    lea ata_buf(%rip), %rsi
+    lea bar_buf(%rip), %rdi
+    movl %r8d, %eax
+    shll $9, %eax
+    addq %rax, %rdi
+    movl $64, %ecx
+    cld
+    rep movsq
+    incl %r8d
+    jmp ata_load_loop
+ata_bar_loaded:
+    lea msg_ata1(%rip), %rsi
+    call serial_puts
+    call bar_play
+    jmp ata_done
+fw_loaded:
+    cmpl $0x31524142, bar_buf(%rip)
+    jne ata_none
     call bar_play
     jmp ata_done
 ata_read_vfs:
@@ -1338,6 +1364,8 @@ exec_end:
 msg_m1: .asciz "MeowOS v1.0 x86_64 M8c-b: JPEG SOF parse\n"
 msg_vga: .asciz "VGA 320x200x8 RLE\n"
 msg_bar: .asciz "BAR1 dirty player\n"
+msg_ata0: .asciz "ATA BAR start\n"
+msg_ata1: .asciz "ATA BAR loaded\n"
 msg_bar_done: .asciz "BAR1 done\n"
 fw_name: .asciz "opt/meow/bar"
 vga_rle:

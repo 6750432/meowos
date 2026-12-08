@@ -10,30 +10,46 @@ _start:
     movw %ax, %es
     movw %ax, %ss
 
-    /* zero PML4 / PDPT / PD */
-    movl $0x200000, %edi
+    /* zero PML4 / PDPT / PD at 8 MiB */
+    movl $0x800000, %edi
     xorl %eax, %eax
-    movl $0x1400, %ecx
+    movl $0x1800, %ecx
     cld
     rep stosl
 
     /* PML4[0] -> PDPT, PDPT[0] -> PD */
-    movl $0x201007, %eax
-    movl %eax, 0x200000
-    movl $0x202007, %eax
-    movl %eax, 0x201000
+    movl $0x801007, %eax
+    movl %eax, 0x800000
+    movl $0x802007, %eax
+    movl %eax, 0x801000
 
-    /* one 2 MiB identity page: 0..2 MiB */
-    movl $0x87, %eax
-    movl %eax, 0x202000
+    /* identity 0..10 MiB, 2 MiB pages */
+    movl $0x000087, %eax
+    movl %eax, 0x802000
+    movl $0x200087, %eax
+    movl %eax, 0x802008
+    movl $0x400087, %eax
+    movl %eax, 0x802010
+    movl $0x600087, %eax
+    movl %eax, 0x802018
+    movl $0x800087, %eax
+    movl %eax, 0x802020
 
     /* higher-half alias: PML4[511] -> PDPT_H[510] -> PD_H[0] */
-    movl $0x204003, %eax
-    movl %eax, 0x200FF8
-    movl $0x205003, %eax
-    movl %eax, 0x204FF0
+    movl $0x804003, %eax
+    movl %eax, 0x800FF8
+    movl $0x805003, %eax
+    movl %eax, 0x804FF0
     movl $0x83, %eax
-    movl %eax, 0x205000
+    movl %eax, 0x805000
+    movl $0x200083, %eax
+    movl %eax, 0x805008
+    movl $0x400083, %eax
+    movl %eax, 0x805010
+    movl $0x600083, %eax
+    movl %eax, 0x805018
+    movl $0x800083, %eax
+    movl %eax, 0x805020
 
     /* PAE + PSE */
     movl %cr4, %eax
@@ -41,7 +57,7 @@ _start:
     movl %eax, %cr4
 
     /* CR3 */
-    movl $0x200000, %eax
+    movl $0x800000, %eax
     movl %eax, %cr3
 
     /* EFER.LME */
