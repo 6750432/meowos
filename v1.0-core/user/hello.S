@@ -2,33 +2,14 @@
 .section .text
 .global _start
 _start:
-    movl $10, %eax
-    int $0x80
-    testl %eax, %eax
-    jz .Lchild
-.Lparent:
-    movl $1, %eax
-    movl $1, %ebx
-    lea pmsg(%rip), %rcx
-    movl $1, %edx
-    int $0x80
-    movl $0x400000, %ecx
-1:  decl %ecx
-    jnz 1b
-    jmp .Lparent
-.Lchild:
-    movl $11, %eax
-    int $0x80
-    movl $1, %eax
-    movl $1, %ebx
-    lea cmsg(%rip), %rcx
-    movl $1, %edx
-    int $0x80
-    movl $0x400000, %ecx
-1:  decl %ecx
-    jnz 1b
-    jmp .Lchild
+    lea msg(%rip), %rdi
+    call lib_puts
+    movq $0x1234ABCD, %rdi
+    call lib_puthex
+    lea nl(%rip), %rdi
+    call lib_puts
+1:  jmp 1b
 
 .section .rodata
-pmsg: .ascii "P"
-cmsg: .ascii "C"
+msg: .asciz "LIBC OK\n"
+nl:  .asciz "\n"

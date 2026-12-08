@@ -147,6 +147,27 @@ PPPPPPPCCCCCCCC...
 
 仍是共享 2 MiB 地址空间，没有独立 PML4喵。
 
+## M6：用户态最小 libc（已完成）
+
+纯汇编 `user/lib.S`：
+
+- `lib_write`
+- `lib_putc`
+- `lib_puts`
+- `lib_strlen`
+- `lib_memcpy`
+- `lib_memset`
+- `lib_puthex`
+
+串口：
+
+```text
+MeowOS v1.0 x86_64 M6: user libc
+PMM 00300000
+LIBC OK
+000000001234ABCD
+```
+
 ## 还没做
 
 - 多进程调度；

@@ -801,7 +801,7 @@ exec_end:
 .equ exec_len, exec_end - exec_code
 
 
-msg_m1: .asciz "MeowOS v1.0 x86_64 M5d: exec image\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M6: user libc\n"
 msg_pmm: .asciz "PMM "
 msg_exc: .asciz "EXC "
 
