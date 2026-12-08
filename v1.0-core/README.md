@@ -123,7 +123,22 @@ MeowOS v1.0 x86_64 M5: preemptive tasks
 PPPPPPCCCCCCPPPPPPCCCCCC...
 ```
 
-这是 spawn 风格，不是真正复制当前上下文的 fork；也没有 exec 换镜像喵。
+## M5c：fork/exec（已完成）
+
+- `fork` syscall 10：复制当前 iret 帧，子进程从 `int 0x80` 后继续，RAX=0；
+- 子进程独立用户栈；
+- `exec` syscall 11：重置当前进程到用户入口；
+- `wait` syscall 12：占位返回 0；
+- 抢占调度下父/子交替输出。
+
+串口：
+
+```text
+MeowOS v1.0 x86_64 M5c: fork/exec
+PPPPPPPCCCCCCCC...
+```
+
+仍是共享 2 MiB 地址空间，没有独立 PML4；exec 只是重置到同一镜像喵。
 
 ## 还没做
 

@@ -2,12 +2,10 @@
 .section .text
 .global _start
 _start:
-    movl $13, %eax
-    int $0x80
-    cmpl $1, %eax
-    jne .Lchild
     movl $10, %eax
     int $0x80
+    testl %eax, %eax
+    jz .Lchild
 .Lparent:
     movl $1, %eax
     movl $1, %ebx

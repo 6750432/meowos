@@ -290,6 +290,7 @@ IRQ 46
 IRQ 47
 
 syscall_entry:
+    movq %rsp, syscall_frame(%rip)
     cmpl $1, %eax
     je sys_write
     cmpl $2, %eax
@@ -307,7 +308,11 @@ syscall_entry:
     cmpl $9, %eax
     je sys_seek
     cmpl $10, %eax
-    je sys_spawn
+    je sys_fork
+    cmpl $11, %eax
+    je sys_exec
+    cmpl $12, %eax
+    je sys_wait
     cmpl $13, %eax
     je sys_getpid
     movq $-1, %rax
@@ -533,7 +538,8 @@ sys_exit:
     hlt
     jmp sys_exit
 
-sys_spawn:
+sys_fork:
+    movq syscall_frame(%rip), %rsi
     lea procs(%rip), %rbx
     movl $0, %ecx
 1:  cmpl $4, %ecx
@@ -549,14 +555,50 @@ sys_spawn:
     movq next_pid(%rip), %rax
     movq %rax, P_PID(%r10)
     incq next_pid(%rip)
-    movq $0x180000, P_RIP(%r10)
-    movq $0x2B, P_CS(%r10)
-    movq $0x202, P_RFLAGS(%r10)
-    movq $0x1B0000, P_RSP(%r10)
-    movq $0x33, P_SS(%r10)
+    movq 0(%rsi), %rax
+    movq %rax, P_RIP(%r10)
+    movq 8(%rsi), %rax
+    movq %rax, P_CS(%r10)
+    movq 16(%rsi), %rax
+    movq %rax, P_RFLAGS(%r10)
+    movq 24(%rsi), %rax
+    subq $0x10000, %rax
+    movq %rax, P_RSP(%r10)
+    movq 32(%rsi), %rax
+    movq %rax, P_SS(%r10)
+    movq $0, P_RAX(%r10)
+    movq P_PID(%r10), %rax
     iretq
 9:  movq $-1, %rax
     iretq
+
+sys_exec:
+    movq syscall_frame(%rip), %rsi
+    movl cur_proc(%rip), %eax
+    imull $P_SIZE, %eax
+    lea procs(%rip), %rbx
+    addq %rax, %rbx
+    movq $0x180000, P_RIP(%rbx)
+    movq $0x1A0000, P_RSP(%rbx)
+    movq $0x2B, P_CS(%rbx)
+    movq $0x33, P_SS(%rbx)
+    movq $0x202, P_RFLAGS(%rbx)
+    movq P_RIP(%rbx), %rax
+    movq %rax, 0(%rsi)
+    movq P_RSP(%rbx), %rax
+    movq %rax, 24(%rsi)
+    movq P_CS(%rbx), %rax
+    movq %rax, 8(%rsi)
+    movq P_SS(%rbx), %rax
+    movq %rax, 32(%rsi)
+    xorl %eax, %eax
+    iretq
+
+sys_wait:
+    xorl %eax, %eax
+    iretq
+
+sys_getpid:
 
 sys_getpid:
     movl cur_proc(%rip), %eax
@@ -759,7 +801,7 @@ user_end:
 user_end:
 .equ user_len, user_end - user_code
 
-msg_m1: .asciz "MeowOS v1.0 x86_64 M5: preemptive tasks\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M5c: fork/exec\n"
 msg_pmm: .asciz "PMM "
 msg_exc: .asciz "EXC "
 
@@ -840,6 +882,7 @@ procs: .skip 704
 cur_proc: .skip 4
 next_pid: .skip 8
 timer_frame: .skip 8
+syscall_frame: .skip 8
 .align 16
 idt: .skip 4096
 .align 16
