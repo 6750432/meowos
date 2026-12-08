@@ -7,7 +7,7 @@ Format (little endian):
          mode 0: w*h/8 bytes 1bpp
          mode 1: 30B tile bitset + N*32B 16x16 1bpp tiles
 """
-import argparse, struct, math
+import argparse, struct, math, subprocess, sys
 
 W, H = 320, 192
 TW, TH = 16, 16
@@ -89,15 +89,45 @@ def make_synthetic(frames=120):
     return bytes(out)
 
 
+def make_video(path, fps=12):
+    cmd = ['ffmpeg','-v','error','-i',path,'-vf',f'scale={W}:{H},format=gray',
+           '-r',str(fps),'-f','rawvideo','-']
+    data = subprocess.check_output(cmd)
+    n = len(data) // (W*H)
+    out = bytearray(struct.pack('<4sHHBBHHH', b'BAR1', W, H, fps, 0, n, 0, 0))
+    prev = blank()
+    for k in range(n):
+        raw = data[k*W*H:(k+1)*W*H]
+        cur = blank()
+        for i, v in enumerate(raw):
+            if v >= 128:
+                cur[i >> 3] |= 1 << (7 - (i & 7))
+        if k == 0:
+            bitset = bytearray([0xFF] * BITSET)
+            tiles = [tile(cur, tx, ty) for ty in range(ROWS) for tx in range(COLS)]
+        else:
+            bitset, tiles = frame_delta(prev, cur)
+        out += struct.pack('<HBB', 1, 1, 0) + bitset
+        for t in tiles:
+            out += t
+        prev = cur
+    struct.pack_into('<I', out, 12, len(out))
+    return bytes(out)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--synthetic', action='store_true')
+    ap.add_argument('--input')
+    ap.add_argument('--fps', type=int, default=12)
     ap.add_argument('-o', '--out', default='/tmp/badapple.bar')
     ap.add_argument('--frames', type=int, default=120)
     a = ap.parse_args()
-    if not a.synthetic:
-        raise SystemExit('only --synthetic is implemented; feed a video encoder next')
-    data = make_synthetic(a.frames)
+    if a.input:
+        data = make_video(a.input, a.fps)
+    elif a.synthetic:
+        data = make_synthetic(a.frames)
+    else:
+        raise SystemExit('use --synthetic or --input video')
     with open(a.out, 'wb') as f:
         f.write(data)
     print(f'{a.out}: {len(data)} bytes, {a.frames} frames, {W}x{H} 1bpp')
