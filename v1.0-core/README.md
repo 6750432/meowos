@@ -237,6 +237,26 @@ QEMU 截图显示 16×16 色块放大图喵。
 
 像素解码（DQT/DHT/SOS/IDCT）还没做喵。
 
+## M8d：Bad Apple 10 秒 dirty tile（已完成）
+
+- 真实 10 秒片源：320×192 1bpp，125 帧，BAR1 256,970 B；
+- QEMU `fw_cfg` 加载（`opt/meow/bar`，上限 512 KiB）；
+- 16×16 dirty tile 解码到 VGA mode 13h；
+- 修复 tile 行大小端：`movzwl` 后 `rolw $8`，消除 8 像素半行互换造成的竖白条；
+- 每行查表展开成 2 个 qword 写入，dirty 呈现约 20,570 cycles/帧；
+- PIT channel 2 校准 TSC，按绝对截止时间跑 12fps；
+- 125 帧播放 10.437s，最后一帧保持，不再进入后续 JPEG/RLE demo。
+
+串口：
+
+```text
+BAR1 dirty player
+BAR1 done
+```
+
+停帧 full/dirty 的 `0xA0000` 64,000 B 完全一致。细节见
+`docs/BADAPPLE.md`。
+
 ## 还没做
 
 - 多进程调度；
@@ -245,12 +265,21 @@ QEMU 截图显示 16×16 色块放大图喵。
 - 真 higher-half 重链接；
 - 4 KiB 页表 far jump 修复；
 - 异常完整栈帧；
+- Bad Apple 音频/全曲；
 - CPU 软解 H.264/AAC。
 
 ## 构建 / 运行
 
 ```bash
 make -C v1.0-core
+qemu-system-x86_64 -enable-kvm -m 256M -display gtk -serial stdio \
+  -drive file=v1.0-core/build/meowos64.img,format=raw,if=ide -boot c \
+  -fw_cfg name=opt/meow/bar,file=/tmp/ba.bar
+```
+
+不带 `-fw_cfg` 时仍进入旧的 JPEG/RLE demo：
+
+```bash
 qemu-system-x86_64 -m 256M -display none -serial stdio \
   -drive file=v1.0-core/build/meowos64.img,format=raw,if=ide -boot c
 ```

@@ -1,94 +1,135 @@
-# Bad Apple on MeowOS — CPU-only plan
+# Bad Apple on MeowOS — CPU-only 1bpp
 
-> 结论：**非常适合**。Bad Apple 是黑白剪影，天然适合 1bpp + RLE，不需要 GPU，也不需要先啃 H.264。
+> 当前结果：真实 10 秒片段，320×192 1bpp，125 帧，12fps，**10.44s 播完**。
+> 纯汇编、VGA mode 13h、无 GPU；dirty tile 与 full 渲染停帧**逐像素一致**。
 
-## 为什么适合
-
-- 画面基本黑白，阈值化后 1bpp；
-- 大面积黑白，RLE 压缩率高；
-- CPU 解码只是 RLE + 写 VGA framebuffer；
-- 不需要 GPU 驱动 / KMS / 硬件解码；
-- 可以作为 MeowOS 的 CPU 软解 demo，先绕过 JPEG/H.264。
-
-## 目标规格
+## 当前实现
 
 ```text
-分辨率：160×120 1bpp，2× 放大到 320×240，居中裁到 320×200
-帧率：12–15 fps
-音频：8-bit mono 11025 Hz PCM（第二阶段）
-存储：32 MiB ATA 数据盘（primary slave）
-播放：VGA mode 13h + PIT 定时 + ATA PIO 流式读
+片源：/tmp/ba.mp4（B 站 10 秒片段，宿主机本地）
+转换：tools/badapple2barle.py -> /tmp/ba.bar
+容器：BAR1，125 帧，320×192 1bpp，256,970 B
+加载：QEMU fw_cfg，name=opt/meow/bar，上限 512 KiB
+显示：VGA mode 13h（320×200×8），画面放在 y=4..195
+更新：16×16 dirty tile，30 B bitset，逐 tile 32 B
+节拍：PIT 校准 TSC，绝对 1/12s 截止时间
+停止：最后一帧后打印 BAR1 done，cli/hlt 停在画面上
 ```
 
-全曲 3:39 估算：
+串口：
 
 ```text
-160×120 1bpp 原始 = 2,400 B/帧
-12fps ≈ 28.8 KiB/s
-219s ≈ 6.3 MiB 原始
-RLE 后通常更小
-音频 8-bit 11025 mono ≈ 2.4 MiB
-32 MiB 盘足够
+MeowBoot 0.9
+MeowOS v1.0 x86_64 M8c-b: JPEG SOF parse
+PMM 00300000
+BAR1 dirty player
+BAR1 done
 ```
 
-## 容器 BAR1
+## BAR1 格式（v1，实际实现）
+
+小端：
 
 ```text
-magic "BAR1"
-u16 width, height
-u8  fps
-u8  flags
-u32 frame_count
-u32 audio_offset
-u32 audio_size
-u32 frame_offsets[frame_count]
-frame data: 1bpp RLE runs (u16 run_length, alternate black/white)
+header 16 B:
+  0   char[4]  "BAR1"
+  4   u16      width       (320)
+  6   u16      height      (192)
+  8   u8       fps         (12)
+  9   u8       reserved
+  10  u16      frame_count (125)
+  12  u32      total_size  (整文件字节数)
+
+每帧:
+  0   u16 repeat
+  2   u8  mode           0=full，1=dirty tile
+  3   u8  reserved
+
+mode 0:
+  width*height/8 字节，逐行 1bpp，行内 MSB 在左
+
+mode 1:
+  30 B tile bitset：20×12 tiles，MSB 在左，idx = ty*20+tx
+  然后每个置位 tile 32 B：
+    16 行 × u16 大端；每行 16 像素，MSB 在左
 ```
 
-RLE 从黑色开始，按 run 交替；每帧末尾用 0 结束或按 frame_offsets 定长。
+## 白条根因
+
+dirty 路径原来用 `movzwl` 读 tile 行，然后直接测 `0x8000`。x86 是小端，
+`movzwl` 把 tile 的第 2 个字节放进了高 8 位，于是每个 16 像素行实际写成：
+
+```text
+x8..x15, x0..x7
+```
+
+也就是左右两个 8 像素半行互换。白像素总数、每行总数都不变，所以表现为
+竖向白条而不是简单撕裂；full 路径按字节顺序写，因此正常。
+
+修复：
+
+```asm
+movzwl 0(%r15), %eax
+rolw   $8, %ax          /* BAR1 行是 big-endian */
+```
+
+同时把逐像素写改成查表：
+
+```text
+8-bit -> 8 个 palette 字节（0 或 15）
+每行 2 次 8 字节写，16 行/tile
+```
+
+QEMU/KVM 实测 dirty 呈现平均约 **20,570 cycles/帧**（3.4GHz 下约 6µs），
+远小于 83.3ms 帧预算；当前没有上 Mode X/双页的必要。
+
+## 节拍
+
+不能写死 `TSC cycles/frame`：同一份 `800,000,000` 在这台 3.4GHz 机器上是
+235ms/帧，10 秒片段会播成 33 秒。
+
+当前做法：
+
+1. 启动时用 PIT channel 2 的 6 个 1/12s 参考段校准 TSC；
+2. 每帧开始时记录绝对截止时间 `now + tsc_frame`；
+3. 解码/写 VGA 后等到截止时间。
+
+实测 125 帧播放区间 **10.437s**（目标 10.417s），解码时间被吸收进帧预算。
 
 ## 工具链
 
 ```text
 tools/badapple2barle.py
-  ffmpeg -> gray -> threshold/dither -> 1bpp -> RLE -> BAR1
-  --start / --duration 支持短片段
-  --audio 生成 11025 mono u8 PCM
+  ffmpeg -> gray -> threshold -> 1bpp -> dirty tiles -> BAR1
+  --synthetic 生成合成测试片段
+  --input     从本地视频生成
 ```
 
-第一版先做 10 秒无声片段，验证 QEMU 画面；再上全曲和音频。
-
-## Guest 播放器
-
-- 读 ATA LBA（复用 M7a PIO）；
-- 解析 BAR1；
-- 每帧 RLE 解到 160×120 位图；
-- 2× 放大写 VGA `0xA0000`；
-- PIT 12/15fps 控制帧间隔；
-- ESC/任意键退出（后续）。
-
-## 音频
-
-- 移植 0.9 的 SB16 8-bit mono 11025；
-- 音频先启动，视频按 PIT 追帧；
-- 先静音跑通画面，再开音频。
-
-## 当前状态（WIP）
-
-- `tools/badapple2barle.py --synthetic`：120 帧 320×192 1bpp，约 42 KB；
-- BAR1 + 16×16 dirty tile；
-- 内核 ATA LBA0 读取 64 KiB；
-- `bar_play` 脏 tile 解码到 VGA；
-- QEMU 串口已进入 `BAR1 dirty player`；
-- 合成方块已在 QEMU 中显示（仍有少量旧帧竖条，未跑全曲、未上音频）。
+真实片源不提交到仓库。
 
 ## 验收
 
-1. 合成剪影 10 秒：QEMU 画面连续；
-2. 真实 Bad Apple 10 秒：可辨认；
-3. 全曲 3:39：音画基本同步；
-4. CPU 占用、ATA 吞吐、RLE 解码时间记录到 `docs/v1.0-性能.md`。
+```text
+播放：125 帧 / 10.437s
+停帧：最后一帧保持，不进入后续 JPEG/RLE demo
+dirty vs full：0xA0000 的 64,000 B 完全一致
+dirty vs 离线真值：0 个像素差异
+白色像素：26,376（两条路径相同）
+```
 
-## 法律
+同帧 full/dirty 截图：
 
-Bad Apple 视频/音频版权不属于本项目。仓库只放转换脚本和合成测试数据；真实片源由用户本地提供，不提交到公开仓库。
+```text
+/tmp/final-dirty.ppm
+/tmp/final-full.ppm
+```
+
+两者缩放后 SHA-256 相同。
+
+## 还没做
+
+- 音频（SB16 8-bit mono 11025Hz）；
+- 全曲 3:39 与 ATA 流式读取；
+- ESC/按键退出；
+- 自适应丢帧（当前解码超预算时会自然掉帧，但无统计）；
+- Mode X 双页（当前不需要，保留为后续消除扫描撕裂的选项）。

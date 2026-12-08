@@ -2,7 +2,8 @@
 """Bad Apple / synthetic 1bpp BAR1 encoder for MeowOS.
 
 Format (little endian):
-  header 16B: "BAR1", u16 w, u16 h, u8 fps, u8 mode, u16 frames, u16 rsvd
+  header 16B: "BAR1", u16 w, u16 h, u8 fps, u8 mode, u16 frames,
+              u32 total_size (patched at offset 12)
   frame: u16 repeat, u8 mode, u8 rsvd
          mode 0: w*h/8 bytes 1bpp
          mode 1: 30B tile bitset + N*32B 16x16 1bpp tiles
@@ -61,7 +62,7 @@ def frame_delta(prev, cur):
 
 
 def make_synthetic(frames=120):
-    out = bytearray(struct.pack('<4sHHBBHHH', b'BAR1', W, H, 12, 0, frames, 0, 0))
+    out = bytearray(struct.pack('<4sHHBBH', b'BAR1', W, H, 12, 0, frames) + b'\0\0\0\0')
     prev = blank()
     for n in range(frames):
         cur = blank()
@@ -94,7 +95,7 @@ def make_video(path, fps=12):
            '-r',str(fps),'-f','rawvideo','-']
     data = subprocess.check_output(cmd)
     n = len(data) // (W*H)
-    out = bytearray(struct.pack('<4sHHBBHHH', b'BAR1', W, H, fps, 0, n, 0, 0))
+    out = bytearray(struct.pack('<4sHHBBH', b'BAR1', W, H, fps, 0, n) + b'\0\0\0\0')
     prev = blank()
     for k in range(n):
         raw = data[k*W*H:(k+1)*W*H]

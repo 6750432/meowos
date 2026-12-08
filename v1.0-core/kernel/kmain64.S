@@ -433,8 +433,28 @@ fw_cfg_try:
     popq %rbx
     ret
 
+/* ---------------- 1bpp byte -> 8 palette bytes ---------------- */
+init_expand8:
+    lea expand8(%rip), %rdi
+    xorl %ecx, %ecx
+1:  movl %ecx, %eax
+    movl $8, %edx
+2:  shlb $1, %al
+    movb $0, (%rdi)
+    jnc 3f
+    movb $15, (%rdi)
+3:  incq %rdi
+    decl %edx
+    jnz 2b
+    incl %ecx
+    cmpl $256, %ecx
+    jb 1b
+    ret
+
 /* ---------------- BAR1 dirty-tile player ---------------- */
 bar_play:
+    call init_expand8
+    call calibrate_tsc
     /* clear VGA before dirty-all first frame */
     movl $0xA0000, %edi
     xorl %eax, %eax
@@ -464,10 +484,16 @@ bar_play:
     addq $16, %r12              /* frame pointer */
     lea msg_bar(%rip), %rsi
     call serial_puts
+    lea expand8(%rip), %rsi
 
 bar_frame:
     testl %r14d, %r14d
     jz bar_done
+    rdtsc
+    shlq $32, %rdx
+    orq %rdx, %rax
+    addq tsc_frame(%rip), %rax
+    movq %rax, frame_deadline(%rip)
     movzwl 0(%r12), %r13d       /* repeat */
     movzbl 2(%r12), %r9d        /* mode */
     addq $4, %r12
@@ -484,8 +510,7 @@ bar_tile_loop:
     movl %eax, %ecx
     shrl $3, %eax
     andl $7, %ecx
-    lea bar_buf(%rip), %rsi
-    /* frame bitset is at r12, not bar_buf */
+    /* frame bitset is at r12 */
     movzbl (%r12,%rax), %edx
     movl $7, %eax
     subl %ecx, %eax
@@ -511,18 +536,15 @@ bar_tile_loop:
     movl $16, %r9d
 bar_tile_row:
     movzwl 0(%r15), %eax
-    movl $16, %ecx
-bar_tile_bit:
-    testl $0x8000, %eax
-    jz 1f
-    movb $15, (%rdi)
-    jmp 2f
-1:  movb $0, (%rdi)
-2:  incq %rdi
-    shll $1, %eax
-    decl %ecx
-    jnz bar_tile_bit
-    addq $304, %rdi
+    rolw $8, %ax               /* 1bpp rows are big-endian */
+    movl %eax, %edx
+    shrl $8, %edx              /* left 8 pixels */
+    movzbl %al, %ecx           /* right 8 pixels */
+    movq (%rsi,%rdx,8), %rax
+    movq %rax, 0(%rdi)
+    movq (%rsi,%rcx,8), %rax
+    movq %rax, 8(%rdi)
+    addq $320, %rdi
     addq $2, %r15
     decl %r9d
     jnz bar_tile_row
@@ -566,29 +588,107 @@ bar_full_bit:
     jmp bar_frame_done
 
 bar_frame_done:
-    /* delay for repeat count, 12fps */
+    /* Wait until this frame's absolute 1/12 s deadline. */
+    call tsc_wait_deadline
     movl %r13d, %r10d
-bar_delay_loop:
-    call tsc_wait
+    testl %r10d, %r10d
+    jz 2f
     decl %r10d
-    jnz bar_delay_loop
-    decl %r14d
+    jz 2f
+1:  movq tsc_frame(%rip), %rax
+    addq %rax, frame_deadline(%rip)
+    call tsc_wait_deadline
+    decl %r10d
+    jnz 1b
+2:  decl %r14d
     jmp bar_frame
 
 bar_done:
-    ret
+    lea msg_bar_done(%rip), %rsi
+    call serial_puts
+1:  cli
+    hlt
+    jmp 1b
 
-tsc_wait:
+/* Calibrate TSC against six PIT-timed 1/12 s frames.  Playback then uses
+ * absolute TSC deadlines, so dirty decode time is part of the frame budget. */
+calibrate_tsc:
+    pushq %rbx
     rdtsc
     shlq $32, %rdx
     orq %rdx, %rax
-    addq $800000000, %rax
-    movq %rax, %r8
+    movq %rax, %rbx
+    movl $6, %r10d
+1:  call pit_start_frame
+    call pit_finish_frame
+    decl %r10d
+    jnz 1b
+    rdtsc
+    shlq $32, %rdx
+    orq %rdx, %rax
+    subq %rbx, %rax
+    xorl %edx, %edx
+    movl $6, %ecx
+    divq %rcx
+    movq %rax, tsc_frame(%rip)
+    popq %rbx
+    ret
+
+tsc_wait_deadline:
 1:  rdtsc
     shlq $32, %rdx
     orq %rdx, %rax
-    cmpq %r8, %rax
+    cmpq frame_deadline(%rip), %rax
     jb 1b
+    ret
+
+/* PIT channel 2 reference used once for TSC calibration.
+ * 1/12 s = 99432 PIT ticks, split into two 16-bit one-shots. */
+pit_start_frame:
+    inb $0x61, %al
+    andb $0xFE, %al          /* gate off */
+    outb %al, $0x61
+
+    movb $0xB0, %al          /* channel 2, lo/hi, mode 0, binary */
+    outb %al, $0x43
+    movw $65535, %ax         /* 54.9 ms */
+    movw $0x42, %dx
+    outb %al, %dx
+    movb %ah, %al
+    outb %al, %dx
+
+    inb $0x61, %al
+    orb $0x01, %al           /* gate on */
+    andb $0xFD, %al          /* speaker data off */
+    outb %al, $0x61
+    ret
+
+pit_finish_frame:
+    call pit_wait_out
+
+    inb $0x61, %al
+    andb $0xFE, %al          /* gate off */
+    outb %al, $0x61
+
+    movb $0xB0, %al
+    outb %al, $0x43
+    movw $33897, %ax         /* remaining 28.4 ms */
+    movw $0x42, %dx
+    outb %al, %dx
+    movb %ah, %al
+    outb %al, %dx
+
+    inb $0x61, %al
+    orb $0x01, %al
+    andb $0xFD, %al
+    outb %al, $0x61
+    call pit_wait_out
+    ret
+
+pit_wait_out:
+    inb $0x61, %al
+    testb $0x20, %al         /* timer 2 OUT */
+    jz pit_wait_out
     ret
 
 /* ---------------- serial ---------------- */
@@ -1238,6 +1338,7 @@ exec_end:
 msg_m1: .asciz "MeowOS v1.0 x86_64 M8c-b: JPEG SOF parse\n"
 msg_vga: .asciz "VGA 320x200x8 RLE\n"
 msg_bar: .asciz "BAR1 dirty player\n"
+msg_bar_done: .asciz "BAR1 done\n"
 fw_name: .asciz "opt/meow/bar"
 vga_rle:
     .word 8000,4
@@ -1332,6 +1433,9 @@ cur_proc: .skip 4
 next_pid: .skip 8
 timer_frame: .skip 8
 syscall_frame: .skip 8
+.align 8
+tsc_frame: .skip 8
+frame_deadline: .skip 8
 .align 16
 idt: .skip 4096
 .align 16
@@ -1343,5 +1447,7 @@ vfs_off: .skip 32
 vfs_data: .skip 4096
 ata_buf: .skip 512
 bar_buf: .skip 524288
+.align 8
+expand8: .skip 2048
 fw_entry: .skip 64
 idt_desc: .skip 10
