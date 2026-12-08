@@ -90,6 +90,25 @@ Hello from MeowFS VFS!
 
 用户代码和内核都是纯汇编/裸机器码，不链 C/libc喵。
 
+## M5a：抢占式双用户任务（已完成）
+
+- 进程表 4 项；
+- 两个用户进程共享 2 MiB 地址空间；
+- 独立用户栈 `0x1A0000` / `0x1B0000`；
+- PIT 100Hz 抢占；
+- 保存/恢复 15 个通用寄存器 + RIP/CS/RFLAGS/RSP/SS；
+- `getpid` syscall；
+- 用户程序按 PID 打印 `A`/`B`。
+
+串口：
+
+```text
+MeowOS v1.0 x86_64 M5: preemptive tasks
+AAAAAAABBBBBBBB...
+```
+
+还没做 fork/exec、独立 PML4、wait喵。
+
 ## 还没做
 
 - 多进程调度；

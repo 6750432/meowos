@@ -105,6 +105,7 @@ kmain64:
     cld
     rep movsb
 
+    call sched_init
     sti
     /* iretq to ring3: SS, RSP, RFLAGS, CS, RIP */
     pushq $0x33
@@ -269,7 +270,9 @@ isr\n:
     pushq $\n
     jmp irq_common
 .endm
-IRQ 32
+.global isr32
+isr32:
+    jmp irq_timer
 IRQ 33
 IRQ 34
 IRQ 35
@@ -303,6 +306,8 @@ syscall_entry:
     je sys_readdir
     cmpl $9, %eax
     je sys_seek
+    cmpl $13, %eax
+    je sys_getpid
     movq $-1, %rax
     iretq
 
@@ -526,6 +531,152 @@ sys_exit:
     hlt
     jmp sys_exit
 
+sys_getpid:
+    movl cur_proc(%rip), %eax
+    imull $P_SIZE, %eax
+    lea procs(%rip), %r10
+    movq P_PID(%r10,%rax), %rax
+    iretq
+
+/* Preemptive round-robin timer: save current frame/regs, restore next. */
+irq_timer:
+    movq %rsp, timer_frame(%rip)
+    pushq %rax
+    pushq %rbx
+    pushq %rcx
+    pushq %rdx
+    pushq %rsi
+    pushq %rdi
+    pushq %rbp
+    pushq %r8
+    pushq %r9
+    pushq %r10
+    pushq %r11
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+
+    movl cur_proc(%rip), %eax
+    imull $P_SIZE, %eax
+    lea procs(%rip), %rbx
+    addq %rax, %rbx
+    movq 56(%rsp), %rax      /* R15 */
+    movq %rax, P_R15(%rbx)
+    movq 64(%rsp), %rax
+    movq %rax, P_R14(%rbx)
+    movq 72(%rsp), %rax
+    movq %rax, P_R13(%rbx)
+    movq 80(%rsp), %rax
+    movq %rax, P_R12(%rbx)
+    movq 88(%rsp), %rax
+    movq %rax, P_R11(%rbx)
+    movq 96(%rsp), %rax
+    movq %rax, P_R10(%rbx)
+    movq 104(%rsp), %rax
+    movq %rax, P_R9(%rbx)
+    movq 112(%rsp), %rax
+    movq %rax, P_R8(%rbx)
+    movq 120(%rsp), %rax
+    movq %rax, P_RBP(%rbx)
+    movq 128(%rsp), %rax
+    movq %rax, P_RDI(%rbx)
+    movq 136(%rsp), %rax
+    movq %rax, P_RSI(%rbx)
+    movq 144(%rsp), %rax
+    movq %rax, P_RDX(%rbx)
+    movq 152(%rsp), %rax
+    movq %rax, P_RCX(%rbx)
+    movq 160(%rsp), %rax
+    movq %rax, P_RBX(%rbx)
+    movq 168(%rsp), %rax
+    movq %rax, P_RAX(%rbx)
+
+    movq timer_frame(%rip), %rsi
+    movq 0(%rsi), %rax
+    movq %rax, P_RIP(%rbx)
+    movq 8(%rsi), %rax
+    movq %rax, P_CS(%rbx)
+    movq 16(%rsi), %rax
+    movq %rax, P_RFLAGS(%rbx)
+    movq 24(%rsi), %rax
+    movq %rax, P_RSP(%rbx)
+    movq 32(%rsi), %rax
+    movq %rax, P_SS(%rbx)
+
+    movb $0x20, %al
+    outb %al, $0x20
+
+    /* next used process */
+    movl cur_proc(%rip), %r12d
+    movl $4, %ecx
+1:  incl %r12d
+    andl $3, %r12d
+    movl %r12d, %eax
+    imull $P_SIZE, %eax
+    lea procs(%rip), %rbx
+    addq %rax, %rbx
+    cmpq $1, P_USED(%rbx)
+    je 2f
+    loop 1b
+
+2:  movl %r12d, cur_proc(%rip)
+    movq timer_frame(%rip), %rsi
+    movq P_RIP(%rbx), %rax
+    movq %rax, 0(%rsi)
+    movq P_CS(%rbx), %rax
+    movq %rax, 8(%rsi)
+    movq P_RFLAGS(%rbx), %rax
+    movq %rax, 16(%rsi)
+    movq P_RSP(%rbx), %rax
+    movq %rax, 24(%rsi)
+    movq P_SS(%rbx), %rax
+    movq %rax, 32(%rsi)
+
+    movq P_RAX(%rbx), %rax
+    movq P_RCX(%rbx), %rcx
+    movq P_RDX(%rbx), %rdx
+    movq P_RSI(%rbx), %rsi
+    movq P_RDI(%rbx), %rdi
+    movq P_RBP(%rbx), %rbp
+    movq P_R8(%rbx), %r8
+    movq P_R9(%rbx), %r9
+    movq P_R10(%rbx), %r10
+    movq P_R11(%rbx), %r11
+    movq P_R12(%rbx), %r12
+    movq P_R13(%rbx), %r13
+    movq P_R14(%rbx), %r14
+    movq P_R15(%rbx), %r15
+    movq timer_frame(%rip), %rsp
+    iretq
+
+sched_init:
+    lea procs(%rip), %rdi
+    xorl %eax, %eax
+    movl $88, %ecx
+    cld
+    rep stosq
+    /* process 0 */
+    lea procs(%rip), %rbx
+    movq $1, P_USED(%rbx)
+    movq $1, P_PID(%rbx)
+    movq $0x180000, P_RIP(%rbx)
+    movq $0x2B, P_CS(%rbx)
+    movq $0x202, P_RFLAGS(%rbx)
+    movq $0x1A0000, P_RSP(%rbx)
+    movq $0x33, P_SS(%rbx)
+    /* process 1 */
+    lea procs+176(%rip), %rbx
+    movq $1, P_USED(%rbx)
+    movq $2, P_PID(%rbx)
+    movq $0x180000, P_RIP(%rbx)
+    movq $0x2B, P_CS(%rbx)
+    movq $0x202, P_RFLAGS(%rbx)
+    movq $0x1B0000, P_RSP(%rbx)
+    movq $0x33, P_SS(%rbx)
+    movl $0, cur_proc(%rip)
+    ret
+
 isr_common:
     movq (%rsp), %rax
     lea msg_exc(%rip), %rsi
@@ -589,7 +740,7 @@ user_end:
 user_end:
 .equ user_len, user_end - user_code
 
-msg_m1: .asciz "MeowOS v1.0 x86_64 M4: VFS dirs\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M5: preemptive tasks\n"
 msg_pmm: .asciz "PMM "
 msg_exc: .asciz "EXC "
 
@@ -640,7 +791,35 @@ isr_table:
     .quad isr32,isr33,isr34,isr35,isr36,isr37,isr38,isr39
     .quad isr40,isr41,isr42,isr43,isr44,isr45,isr46,isr47
 
+.equ P_RAX,0
+.equ P_RBX,8
+.equ P_RCX,16
+.equ P_RDX,24
+.equ P_RSI,32
+.equ P_RDI,40
+.equ P_RBP,48
+.equ P_R8,56
+.equ P_R9,64
+.equ P_R10,72
+.equ P_R11,80
+.equ P_R12,88
+.equ P_R13,96
+.equ P_R14,104
+.equ P_R15,112
+.equ P_RIP,120
+.equ P_CS,128
+.equ P_RFLAGS,136
+.equ P_RSP,144
+.equ P_SS,152
+.equ P_PID,160
+.equ P_USED,168
+.equ P_SIZE,176
+
 .section .bss
+.align 16
+procs: .skip 704
+cur_proc: .skip 4
+timer_frame: .skip 8
 .align 16
 idt: .skip 4096
 .align 16
