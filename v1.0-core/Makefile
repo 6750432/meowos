@@ -18,9 +18,9 @@ $(BUILD)/entry64.o: boot/entry64.S
 	@mkdir -p $(BUILD)
 	$(CC64) -c $< -o $@
 
-$(BUILD)/user.bin: user/video.S user/lib.S user/link.ld
+$(BUILD)/user.bin: user/bmp.S user/lib.S user/link.ld
 	@mkdir -p $(BUILD)
-	$(CC64) -c user/video.S -o $(BUILD)/user.o
+	$(CC64) -c user/bmp.S -o $(BUILD)/user.o
 	$(CC64) -c user/lib.S -o $(BUILD)/lib.o
 	$(LD) -m elf_x86_64 -T user/link.ld -nostdlib -o $(BUILD)/user.elf $(BUILD)/user.o $(BUILD)/lib.o
 	objcopy -O binary $(BUILD)/user.elf $@

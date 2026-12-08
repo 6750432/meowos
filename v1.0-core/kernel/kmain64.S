@@ -140,6 +140,7 @@ kmain64:
 
     lea msg_vga(%rip), %rsi
     call serial_puts
+    call vga_palette
     call video_rle
     call sched_init
     sti
@@ -298,6 +299,41 @@ ata_write_sector:
     ret
 
 /* ---------------- M8b VGA mode13 RLE ---------------- */
+vga_palette:
+    xorl %ecx, %ecx
+1:  movw $0x3C8, %dx
+    movb %cl, %al
+    outb %al, %dx
+    movl %ecx, %eax
+    shrl $5, %eax
+    imull $63, %eax
+    xorl %edx, %edx
+    movl $7, %ebx
+    divl %ebx
+    movw $0x3C9, %dx
+    outb %al, %dx
+    movl %ecx, %eax
+    shrl $2, %eax
+    andl $7, %eax
+    imull $63, %eax
+    xorl %edx, %edx
+    movl $7, %ebx
+    divl %ebx
+    movw $0x3C9, %dx
+    outb %al, %dx
+    movl %ecx, %eax
+    andl $3, %eax
+    imull $63, %eax
+    xorl %edx, %edx
+    movl $3, %ebx
+    divl %ebx
+    movw $0x3C9, %dx
+    outb %al, %dx
+    incl %ecx
+    cmpl $256, %ecx
+    jb 1b
+    ret
+
 video_rle:
     lea vga_rle(%rip), %rsi
     movl $0xA0000, %edi
@@ -955,7 +991,7 @@ exec_end:
 .equ exec_len, exec_end - exec_code
 
 
-msg_m1: .asciz "MeowOS v1.0 x86_64 M8b: VGA CPU video\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M8c: CPU BMP decode\n"
 msg_vga: .asciz "VGA 320x200x8 RLE\n"
 vga_rle:
     .word 8000,4
