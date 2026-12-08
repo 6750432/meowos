@@ -13,7 +13,7 @@
 
 static const char *BOOT_BANNER =
     "\n"
-    "  /\\_/\\   MeowOS 0.2\n"
+    "  /\\_/\\   MeowOS 0.3\n"
     " ( o.o )  a tiny pure-C operating system\n"
     "  > ^ <   with a MeowLang shell\n"
     "\n";
@@ -29,7 +29,7 @@ void kernel_main(u32 magic, void *mbi) {
 
     if (magic != 0x2BADB002) {
         console_set_color(COLOR_RED);
-        console_printf("喵！这不是 Multiboot 启动（magic=%x）喵。\n", magic);
+        console_printf("喵！引导 magic 不对（%x），MeowBoot/Multiboot 都没接上喵。\n", magic);
         console_set_color(COLOR_GREEN);
         for (;;) {
             cli();

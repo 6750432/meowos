@@ -14,7 +14,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-KERNEL = os.path.join(ROOT, "build", "meowos.elf")
+IMAGE = os.path.join(ROOT, "build", "meowos.img")
 
 
 class Guest:
@@ -23,7 +23,7 @@ class Guest:
                "-monitor", "none", "-no-reboot"]
         if kvm:
             cmd.append("-enable-kvm")
-        cmd += extra + ["-kernel", KERNEL]
+        cmd += extra + ["-drive", "file=%s,format=raw,if=ide" % IMAGE, "-boot", "c"]
         self.proc = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, env=os.environ.copy())
@@ -66,8 +66,8 @@ def main():
     if shutil.which(qemu) is None and not os.path.isfile(qemu):
         print("SKIP: qemu-system-i386 not found")
         return 0
-    if not os.path.exists(KERNEL):
-        print("SKIP: build/meowos.elf not found; run make first")
+    if not os.path.exists(IMAGE):
+        print("SKIP: build/meowos.img not found; run make first")
         return 0
 
     extra = shlex.split(os.environ.get("QEMU_EXTRA", ""))

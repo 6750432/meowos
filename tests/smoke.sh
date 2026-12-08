@@ -52,7 +52,7 @@ say missing meow
 shutdown
 CMDS
 } | timeout 45 "$QEMU" -m 64M -display none -serial stdio -monitor none \
-    -no-reboot $QEMU_EXTRA -kernel "$ROOT/build/meowos.elf" >"$LOG" 2>&1
+    -no-reboot $QEMU_EXTRA -drive file="$ROOT/build/meowos.img",format=raw,if=ide -boot c >"$LOG" 2>&1
 STATUS=$?
 
 cat "$LOG"
@@ -70,7 +70,7 @@ check() {
     fi
 }
 
-check "MeowOS 0.2"
+check "MeowOS 0.3"
 check "[ok] MeowLang engine loaded"
 check "MeowOS commands"
 check "fib.meow"

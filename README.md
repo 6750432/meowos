@@ -1,16 +1,16 @@
-# 喵OS / MeowOS 0.2
+# 喵OS / MeowOS 0.3
 
 ```text
-  /\_/\   MeowOS 0.2
+  /\_/\   MeowOS 0.3
  ( o.o )  a tiny pure-C operating system
   > ^ <   with a MeowLang shell
 ```
 
 > 一台用纯 C 写的、壳子是喵言喵语的最小 live 发行版喵。
 
-喵OS 0.2 是一个**完整的最小 live 发行版**喵：32 位 x86、Multiboot 启动、VGA/串口控制台、GDT/IDT/PIC/PIT、PS/2 键盘、8 MiB 堆、RAM 文件系统、shell、编辑器、基础文件工具、可选喵包，以及用 C 重写的喵言喵语解释器喵。
+喵OS 0.3 是一个**完整的最小 live 发行版**喵：32 位 x86、自写 MeowBoot（BIOS 引导）启动、VGA/串口控制台、GDT/IDT/PIC/PIT、PS/2 键盘、8 MiB 堆、RAM 文件系统、shell、编辑器、基础文件工具、可选喵包，以及用 C 重写的喵言喵语解释器喵。
 
-内核不链接 libc、不链接 libgcc、没有第三方运行时库喵。**运行时第三方依赖为零**；发行 ISO 里唯一外部组件是 GRUB 启动器（也可以直接用 QEMU `-kernel` 或任意 Multiboot 加载器）喵。
+内核不链接 libc、不链接 libgcc、没有第三方运行时库喵。**运行时和引导链第三方依赖为零**：512 字节 MBR + 8 KiB stage2 的 MeowBoot 自己读盘、进保护模式、把内核搬到 1 MiB 喵。Multiboot ELF 也保留，方便 `-kernel` 开发喵。
 
 ---
 
@@ -28,10 +28,16 @@ make dist           # 生成可分发 ISO + ELF + 源码包 + SHA256SUMS
 `make dist` 会产出：
 
 ```text
-dist/meowos-0.2.0/meowos-0.2.0.iso
-dist/meowos-0.2.0/meowos-0.2.0.elf
-dist/meowos-0.2.0/SHA256SUMS
-dist/meowos-0.2.0-src.tar.gz
+dist/meowos-0.3.0/meowos-0.3.0.img
+dist/meowos-0.3.0/meowos-0.3.0.elf
+dist/meowos-0.3.0/SHA256SUMS
+dist/meowos-0.3.0-src.tar.gz
+```
+
+也可以直接把发行镜像喂给 QEMU 喵：
+
+```bash
+qemu-system-i386 -m 64M -drive file=dist/meowos-0.3.0/meowos-0.3.0.img,format=raw,if=ide -boot c
 ```
 
 `make run` 默认用串口控制台，所以中文能正常显示喵：
@@ -55,11 +61,13 @@ shutting down... / 关机喵...
 sudo apt install qemu-system-x86 gcc make
 ```
 
-不装 QEMU 也可以只编译出 `build/meowos.elf`，或者用 GRUB 做 ISO 喵：
+不装 QEMU 也可以只编译出 `build/meowos.img`（136 KiB 自启动磁盘镜像）喵：
 
 ```bash
-make iso          # 需要 grub-mkrescue、xorriso、mtools
-make dist         # ISO + ELF + 源码 + 校验和
+make img          # 512B MBR + 8K stage2 + 128K kernel
+make run          # QEMU 从这张镜像启动
+make iso          # 可选：GRUB ISO，需要 grub-mkrescue/xorriso/mtools
+make dist         # IMG + ELF + 源码 + 校验和，不需要 GRUB
 ```
 
 ---
@@ -187,20 +195,20 @@ for cat in cats meow
 
 ---
 
-## 性能喵（0.2 release）
+## 性能喵（0.3 release）
 
-0.2 把函数调用的堆分配改成了 **32 层静态帧池**，并默认用 `-O3 -march=i686 -fomit-frame-pointer` 编译喵。宿主侧墙钟基准（QEMU 10.2 + KVM，i7-6700，5 次中位数）喵：
+0.3 把函数调用的堆分配改成了 **32 层静态帧池**，并默认用 `-O3 -march=i686 -fomit-frame-pointer` 编译喵。宿主侧墙钟基准（QEMU 10.2 + KVM，i7-6700，5 次中位数）喵：
 
-| 项目 | 0.1 | 0.2 |
+| 项目 | 0.1 | 0.3 |
 | --- | --- | --- |
-| 开机到提示符 | ~160 ms | **~150–180 ms**（含 QEMU/SeaBIOS 启动） |
+| 开机到提示符 | ~160 ms | **~220 ms**（自写引导器读盘；`-kernel` 直启约 150 ms） |
 | `fib(25)`（约 24.3 万次递归调用） | ~486 ms | **~110–115 ms** |
 | `fib(22)`（约 5.7 万次调用） | ~96 ms | **~20–40 ms**（宿主噪声较大） |
-| `repeat 100000` 简单循环 | ~31 ms | **~35–40 ms** |
+| `repeat 100000` 简单循环 | ~31 ms | **~35–46 ms** |
 | 生成 1 万字符串 + 列表 | ~33 ms | **~30–33 ms** |
 
 - 递归函数调用约 **210 万次/秒**（fib(25) 24.3 万次 / 0.115 s）；
-- 简单循环约 **270 万次迭代/秒**；
+- 简单循环约 **220–270 万次迭代/秒**；
 - 文本输出仍受串口 115200 baud 限制（约 11.5 KB/s），打印密集型程序会先撞到串口墙喵；
 - 无 KVM 的纯 TCG 会明显更慢，但 shell 交互仍然可用喵。
 
@@ -217,8 +225,9 @@ make bench
 ## 它是怎么拼起来的喵
 
 ```text
-BIOS / QEMU / GRUB
-        │  Multiboot 1
+BIOS / QEMU
+        │  MeowBoot：MBR(512B) + stage2(8K)
+        │  INT 13h LBA → 0x10000 → 保护模式 → 1 MiB
         ▼
 boot/boot.S  ── 清 BSS、设栈、gdt_flush
         │
@@ -245,7 +254,7 @@ kernel/kmain.c
 
 ```text
 喵OS/
-├── boot/            Multiboot 头、启动栈、ISR 入口
+├── boot/            MeowBoot MBR/stage2、Multiboot 入口、ISR
 ├── include/         内核/语言的纯 C 头文件
 ├── kernel/          VGA/串口、GDT/IDT/PIC、PIT、键盘、堆、RAMFS、shell
 ├── lang/            喵言喵语的 lexer / parser / value / interpreter
@@ -254,7 +263,7 @@ kernel/kmain.c
 ├── editors/vscode/  .meow 语法高亮
 ├── tests/smoke.sh   QEMU 冒烟测试
 ├── tests/bench.py   宿主侧性能基准
-├── Makefile         make / run / iso / dist / test / bench
+├── Makefile         make / run / img / iso / dist / test / bench
 └── linker.ld
 ```
 
@@ -266,15 +275,17 @@ kernel/kmain.c
 
 - 内核不链接 libc、不链接 libgcc、不链接任何第三方运行时；
 - 没有动态库、没有 Python、没有包管理器依赖；
-- 发行 ISO 里的唯一外部组件是 **GRUB 启动器**喵；`meowos-0.2.0.elf` 也可以直接交给 QEMU `-kernel` 或任意 Multiboot 加载器喵。
+- 引导链也是自己的：**MeowBoot MBR + stage2**，不依赖 GRUB 喵；`meowos-0.3.0.elf` 也可以直接交给 QEMU `-kernel` 或任意 Multiboot 加载器喵。
 
 **构建时需要**：
 
 - `gcc`（支持 `-m32` freestanding 代码生成）；
 - `binutils`（`ld`、`nm`、`objcopy`）；
 - `make`；
-- 做 ISO 时需要 `grub-mkrescue`、`xorriso`、`mtools`；
-- 跑 QEMU 时需要 `qemu-system-i386`（可选）喵。
+- 标准 Unix 工具：`dd`、`truncate`、`stat`、`awk`、`printf`、`sha256sum`、`tar`；
+- 做可选 GRUB ISO 时才需要 `grub-mkrescue`、`xorriso`、`mtools`；`make dist` 不需要喵；
+- 跑 QEMU 时需要 `qemu-system-i386`（可选）喵；
+- `make bench` 需要宿主 Python 3（只是测试脚本，不是系统依赖）喵。
 
 **用户程序**：
 
@@ -282,7 +293,7 @@ kernel/kmain.c
 - 也可以 `edit` 手写程序，或 `write()`/`写文件()` 生成程序；
 - 包和文件都是 live 的，重启会忘喵。
 
-如果以后要彻底去掉 GRUB，就需要自己写 BIOS/UEFI 引导器；这是 0.3 的候选工作喵。
+0.3 已经把 GRUB 从发行链里去掉了；0.4 的候选工作是持久化磁盘 FS/installer、字节码 VM 和用户态喵。
 
 ---
 
@@ -298,7 +309,7 @@ make test
 
 没有 QEMU 时脚本会打印 `SKIP` 并退出，不会假装测试通过喵。
 
-当前验证环境：QEMU 10.2 + SeaBIOS，`-kernel` 直接启动和 GRUB ISO 启动都通过喵。
+当前验证环境：QEMU 10.2 + SeaBIOS，自写 MeowBoot 镜像、`-kernel` 直启和可选 GRUB ISO 都通过喵。
 
 ---
 
