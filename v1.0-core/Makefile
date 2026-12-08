@@ -18,7 +18,13 @@ $(BUILD)/entry64.o: boot/entry64.S
 	@mkdir -p $(BUILD)
 	$(CC64) -c $< -o $@
 
-$(BUILD)/main.o: kernel/kmain64.S
+$(BUILD)/user.bin: user/hello.S user/link.ld
+	@mkdir -p $(BUILD)
+	$(CC64) -c user/hello.S -o $(BUILD)/user.o
+	$(LD) -m elf_x86_64 -T user/link.ld -nostdlib -o $(BUILD)/user.elf $(BUILD)/user.o
+	objcopy -O binary $(BUILD)/user.elf $@
+
+$(BUILD)/main.o: kernel/kmain64.S $(BUILD)/user.bin
 	@mkdir -p $(BUILD)
 	$(CC64) $(CFLAGS64) -c $< -o $@
 

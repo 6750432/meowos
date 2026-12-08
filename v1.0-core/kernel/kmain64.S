@@ -297,24 +297,118 @@ syscall_entry:
     je sys_read
     cmpl $5, %eax
     je sys_close
+    cmpl $6, %eax
+    je sys_mkdir
+    cmpl $8, %eax
+    je sys_readdir
     cmpl $9, %eax
     je sys_seek
     movq $-1, %rax
+    iretq
+
+/* rdi=path -> eax=index or -1 */
+vfs_find:
+    xorl %eax, %eax
+1:  cmpl $8, %eax
+    jae 9f
+    movl %eax, %r10d
+    shll $5, %r10d
+    lea vfs_names(%rip), %rsi
+    addq %r10, %rsi
+    movq %rdi, %r11
+2:  movb (%rsi), %cl
+    cmpb (%r11), %cl
+    jne 3f
+    testb %cl, %cl
+    jz 4f
+    incq %rsi
+    incq %r11
+    jmp 2b
+3:  incl %eax
+    jmp 1b
+4:  ret
+9:  movl $-1, %eax
+    ret
+
+/* rdi=path, esi=type -> eax=index or -1 */
+vfs_create:
+    xorl %eax, %eax
+    lea vfs_types(%rip), %r10
+1:  cmpl $8, %eax
+    jae 9f
+    cmpb $0, (%r10,%rax,1)
+    je 2f
+    incl %eax
+    jmp 1b
+2:  movl %eax, %r11d
+    shll $5, %r11d
+    lea vfs_names(%rip), %r10
+    addq %r11, %r10
+    movq %rdi, %r11
+3:  movb (%r11), %cl
+    movb %cl, (%r10)
+    testb %cl, %cl
+    jz 4f
+    incq %r10
+    incq %r11
+    jmp 3b
+4:  lea vfs_types(%rip), %r10
+    movb %sil, (%r10,%rax,1)
+    lea vfs_sizes(%rip), %r10
+    movl $0, (%r10,%rax,4)
+    lea vfs_off(%rip), %r10
+    movl $0, (%r10,%rax,4)
+    ret
+9:  movl $-1, %eax
+    ret
+
+sys_open:
+    pushq %rcx
+    movl %ebx, %edi
+    call vfs_find
+    popq %rcx
+    cmpl $-1, %eax
+    jne 1f
+    testl $1, %ecx
+    jz 2f
+    movl %ebx, %edi
+    movl $2, %esi
+    call vfs_create
+1:  cmpl $-1, %eax
+    je 2f
+    movl %eax, %r10d
+    lea vfs_off(%rip), %r11
+    movl $0, (%r11,%r10,4)
+    addl $3, %eax
+    iretq
+2:  movq $-1, %rax
     iretq
 
 sys_write:
     cmpl $1, %ebx
     je 3f
     cmpl $3, %ebx
+    jb 4f
+    cmpl $11, %ebx
+    jae 4f
+    movl %ebx, %eax
+    subl $3, %eax
+    lea vfs_types(%rip), %r10
+    cmpb $2, (%r10,%rax,1)
     jne 4f
+    movl %eax, %r10d
+    shll $9, %eax
+    lea vfs_data(%rip), %rdi
+    addq %rax, %rdi
     movl %edx, %r8d
     movl %edx, %r9d
     movl %ecx, %esi
-    lea vfs_data(%rip), %rdi
     movl %edx, %ecx
     cld
     rep movsb
-    movl %r9d, vfs_size(%rip)
+    movl %r10d, %eax
+    lea vfs_sizes(%rip), %r11
+    movl %r9d, (%r11,%rax,4)
     movl %r9d, %eax
     iretq
 3:  movl %edx, %r8d
@@ -332,51 +426,99 @@ sys_write:
 4:  movq $-1, %rax
     iretq
 
-sys_open:
-    movl %ebx, %edi
-    lea vfs_name(%rip), %rsi
-    movl $10, %ecx
-    cld
-    repe cmpsb
-    jne 1f
-    movl $0, vfs_off(%rip)
-    movl $3, %eax
-    iretq
-1:  movq $-1, %rax
-    iretq
-
 sys_read:
     cmpl $3, %ebx
+    jb 3f
+    cmpl $11, %ebx
+    jae 3f
+    movl %ebx, %eax
+    subl $3, %eax
+    movl %eax, %r10d
+    lea vfs_types(%rip), %r11
+    cmpb $2, (%r11,%rax,1)
     jne 3f
-    movl vfs_size(%rip), %r8d
-    subl vfs_off(%rip), %r8d
+    lea vfs_sizes(%rip), %r11
+    movl (%r11,%rax,4), %r8d
+    lea vfs_off(%rip), %r11
+    movl (%r11,%rax,4), %r9d
+    subl %r9d, %r8d
+    jbe 3f
     cmpl %edx, %r8d
     jbe 1f
     movl %edx, %r8d
 1:  lea vfs_data(%rip), %rsi
-    movl vfs_off(%rip), %eax
+    movl %r10d, %eax
+    shll $9, %eax
     addq %rax, %rsi
+    addq %r9, %rsi
     movl %ecx, %edi
     movl %r8d, %ecx
     cld
     rep movsb
-    addl %r8d, vfs_off(%rip)
+    lea vfs_off(%rip), %r11
+    addl %r8d, (%r11,%r10,4)
     movl %r8d, %eax
+    iretq
+3:  movq $-1, %rax
+    iretq
+
+sys_seek:
+    cmpl $3, %ebx
+    jb 1f
+    cmpl $11, %ebx
+    jae 1f
+    movl %ebx, %eax
+    subl $3, %eax
+    lea vfs_off(%rip), %r10
+    movl %ecx, (%r10,%rax,4)
+    xorl %eax, %eax
+    iretq
+1:  movq $-1, %rax
+    iretq
+
+sys_mkdir:
+    movl %ebx, %edi
+    call vfs_find
+    cmpl $-1, %eax
+    jne 1f
+    movl %ebx, %edi
+    movl $1, %esi
+    call vfs_create
+    cmpl $-1, %eax
+    je 2f
+1:  xorl %eax, %eax
+    iretq
+2:  movq $-1, %rax
+    iretq
+
+sys_readdir:
+    cmpl $3, %ebx
+    jne 3f
+    cmpl $4, %ecx
+    jae 3f
+    lea root_names(%rip), %rax
+    movq (%rax,%rcx,8), %rsi
+    movl %esi, %r9d
+    movl %edx, %edi
+    movl %esi, %r8d
+    xorl %r9d, %r9d
+1:  movb (%rsi), %al
+    testb %al, %al
+    jz 2f
+    cmpl %r8d, %r9d
+    jae 2f
+    movb %al, (%rdi)
+    incq %rsi
+    incq %rdi
+    incl %r9d
+    jmp 1b
+2:  movl %r9d, %eax
     iretq
 3:  movq $-1, %rax
     iretq
 
 sys_close:
     xorl %eax, %eax
-    iretq
-
-sys_seek:
-    cmpl $3, %ebx
-    jne 1f
-    movl %ecx, vfs_off(%rip)
-    xorl %eax, %eax
-    iretq
-1:  movq $-1, %rax
     iretq
 
 sys_exit:
@@ -434,37 +576,7 @@ irq_eoi:
 .section .rodata
 .align 8
 user_code:
-    .byte 0xB8,0x03,0x00,0x00,0x00      /* open */
-    .byte 0xBB,0x00,0x01,0x18,0x00      /* path 0x180100 */
-    .byte 0x31,0xC9
-    .byte 0xCD,0x80
-    .byte 0x89,0xC3                      /* fd */
-    .byte 0xB8,0x01,0x00,0x00,0x00      /* write */
-    .byte 0xB9,0x00,0x02,0x18,0x00      /* msg 0x180200 */
-    .byte 0xBA,0x08,0x00,0x00,0x00
-    .byte 0xCD,0x80
-    .byte 0xB8,0x09,0x00,0x00,0x00      /* seek */
-    .byte 0x31,0xC9
-    .byte 0x31,0xD2
-    .byte 0xCD,0x80
-    .byte 0xB8,0x04,0x00,0x00,0x00      /* read */
-    .byte 0xB9,0x00,0x10,0x18,0x00
-    .byte 0xBA,0x08,0x00,0x00,0x00
-    .byte 0xCD,0x80
-    .byte 0x89,0xC2
-    .byte 0xB8,0x01,0x00,0x00,0x00      /* write stdout */
-    .byte 0xBB,0x01,0x00,0x00,0x00
-    .byte 0xB9,0x00,0x10,0x18,0x00
-    .byte 0xCD,0x80
-    .byte 0xB8,0x02,0x00,0x00,0x00      /* exit */
-    .byte 0xCD,0x80
-    .byte 0xEB,0xFE
-    .fill (0x100 - (. - user_code)),1,0x90
-user_path:
-    .asciz "hello.txt"
-    .fill (0x200 - (. - user_code)),1,0x90
-user_msg:
-    .ascii "VFS2 OK\n"
+    .incbin "build/user.bin"
 user_end:
 .equ user_len, user_end - user_code
 
@@ -474,12 +586,37 @@ user_end:
 user_end:
 .equ user_len, user_end - user_code
 
-vfs_name: .asciz "hello.txt"
-msg_m1: .asciz "MeowOS v1.0 x86_64 M4: writable VFS\n"
+user_end:
+.equ user_len, user_end - user_code
+
+msg_m1: .asciz "MeowOS v1.0 x86_64 M4: VFS dirs\n"
 msg_pmm: .asciz "PMM "
 msg_exc: .asciz "EXC "
 
 .section .data
+.align 16
+vfs_names:
+    .asciz "/"
+    .balign 32
+    .asciz "/dev"
+    .balign 32
+    .asciz "/tmp"
+    .balign 32
+    .asciz "/home"
+    .balign 32
+    .asciz "/hello.txt"
+    .balign 32
+    .skip 32
+    .skip 32
+    .skip 32
+vfs_types:  .byte 1,1,1,1,2,0,0,0
+vfs_sizes:  .long 0,0,0,0,0,0,0,0
+root_names: .quad rn_dev, rn_tmp, rn_home, rn_hello
+rn_dev:     .asciz "dev"
+rn_tmp:     .asciz "tmp"
+rn_home:    .asciz "home"
+rn_hello:   .asciz "hello.txt"
+
 .align 16
 gdt64:
     .quad 0
@@ -511,7 +648,6 @@ tss: .skip 104
 .align 8
 ticks: .skip 8
 next_page: .skip 8
-vfs_size: .skip 4
-vfs_off: .skip 4
-vfs_data: .skip 512
+vfs_off: .skip 32
+vfs_data: .skip 4096
 idt_desc: .skip 10

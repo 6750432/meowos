@@ -30,23 +30,30 @@
 
 ## M3：最小 VFS（已完成）
 
-## M4：可写 VFS（进行中）
+## M4：可写 VFS + 目录（已完成）
 
-- `hello.txt` 数据移到可写 BSS；
-- `write(fd=3)` 写入；
-- `seek(fd=3)` 重置 offset；
-- `read(fd=3)` 读回；
-- 用户态裸机器码验证：`open -> write "VFS2 OK" -> seek -> read -> write stdout`。
+- 8 项 inode 表；
+- 根 `/`、`/dev`、`/tmp`、`/home`；
+- `/hello.txt` 可写文件；
+- `open` / `read` / `write` / `seek` / `mkdir` / `readdir`；
+- 用户态裸机器码验证：
+  - 写 `/hello.txt`；
+  - `mkdir("/tmp/d")`；
+  - 创建并写 `/tmp/d/a.txt`；
+  - 读回 `DIR OK`；
+  - `readdir("/")` 返回 `dev`。
 
 串口：
 
 ```text
-MeowOS v1.0 x86_64 M4: writable VFS
+MeowOS v1.0 x86_64 M4: VFS dirs
 PMM 00300000
 VFS2 OK
+DIR OK
+dev
 ```
 
-目录、mkdir/readdir、多文件 inode 表还没做喵。
+限制：路径是扁平表，没有真正 parent 校验；`readdir` 只列根目录第一级；没有 unlink；掉电不保存喵。
 
 内核里有一个只读 RAM 文件喵：
 
