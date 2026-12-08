@@ -53,7 +53,7 @@ $(BUILD)/mbr.bin: $(BUILD)/mbr.elf
 	objcopy -O binary $< $@
 	@test $$(stat -c%s $@) -eq 512
 
-$(BUILD)/stage2.o: ../boot/stage2.S
+$(BUILD)/stage2.o: boot/stage2.S
 	@mkdir -p $(BUILD)
 	$(CC32) -DKERNEL_ENTRY=0 -c $< -o $@
 $(BUILD)/stage2.elf: $(BUILD)/stage2.o

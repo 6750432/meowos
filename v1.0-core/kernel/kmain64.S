@@ -138,6 +138,9 @@ kmain64:
     movl $exec_len, %ecx
     rep movsb
 
+    lea msg_vga(%rip), %rsi
+    call serial_puts
+    call video_rle
     call sched_init
     sti
     /* iretq to ring3: SS, RSP, RFLAGS, CS, RIP */
@@ -293,6 +296,20 @@ ata_write_sector:
     ret
 1:  xorl %eax, %eax
     ret
+
+/* ---------------- M8b VGA mode13 RLE ---------------- */
+video_rle:
+    lea vga_rle(%rip), %rsi
+    movl $0xA0000, %edi
+1:  lodsw
+    testw %ax, %ax
+    jz 2f
+    movw %ax, %cx
+    lodsw
+    cld
+    rep stosb
+    jmp 1b
+2:  ret
 
 /* ---------------- serial ---------------- */
 serial_init:
@@ -938,7 +955,18 @@ exec_end:
 .equ exec_len, exec_end - exec_code
 
 
-msg_m1: .asciz "MeowOS v1.0 x86_64 M8a: CPU RLE decode\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M8b: VGA CPU video\n"
+msg_vga: .asciz "VGA 320x200x8 RLE\n"
+vga_rle:
+    .word 8000,4
+    .word 8000,12
+    .word 8000,9
+    .word 8000,14
+    .word 8000,1
+    .word 8000,15
+    .word 8000,8
+    .word 8000,7
+    .word 0,0
 msg_ata: .asciz "ATA "
 msg_nodisk: .asciz "NODEV\n"
 msg_pmm: .asciz "PMM "

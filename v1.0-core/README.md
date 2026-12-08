@@ -211,6 +211,13 @@ RLE VIDEO 16x8
 ...
 ```
 
+## M8b：VGA framebuffer（已完成）
+
+- stage2 设 VGA mode 13h，320×200×8；
+- CPU 解码 RLE 到 `0xA0000` framebuffer；
+- QEMU GTK 实测显示 8 条色带；
+- 串口仍正常，不再污染输出。
+
 ## 还没做
 
 - 多进程调度；
