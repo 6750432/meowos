@@ -116,6 +116,13 @@ kmain64:
     loop 1b
     movb $'\n', %al
     call serial_putc
+    lea ata_buf(%rip), %rsi
+    lea vfs_data+2048(%rip), %rdi
+    movl $64, %ecx
+    cld
+    rep movsq
+    lea vfs_sizes(%rip), %rdi
+    movl $512, 16(%rdi)
     jmp 8f
 9:  lea msg_nodisk(%rip), %rsi
     call serial_puts
@@ -246,6 +253,42 @@ ata_read_sector:
     cld
     movw $0x1F0, %dx
     rep insw
+    movl $1, %eax
+    ret
+1:  xorl %eax, %eax
+    ret
+
+ata_write_sector:
+    movl %edi, %eax
+    shrl $24, %eax
+    orl $0xF0, %eax
+    movw $0x1F6, %dx
+    outb %al, %dx
+    movw $0x1F2, %dx
+    movb $1, %al
+    outb %al, %dx
+    movl %edi, %eax
+    movw $0x1F3, %dx
+    outb %al, %dx
+    shrl $8, %eax
+    movw $0x1F4, %dx
+    outb %al, %dx
+    shrl $8, %eax
+    movw $0x1F5, %dx
+    outb %al, %dx
+    movw $0x1F7, %dx
+    movb $0x30, %al
+    outb %al, %dx
+    call ata_wait
+    testl %eax, %eax
+    jz 1f
+    movl $256, %ecx
+    movw $0x1F0, %dx
+    cld
+    rep outsw
+    movw $0x1F7, %dx
+    movb $0xE7, %al
+    outb %al, %dx
     movl $1, %eax
     ret
 1:  xorl %eax, %eax
@@ -516,6 +559,9 @@ sys_write:
     movl %r10d, %eax
     lea vfs_sizes(%rip), %r11
     movl %r9d, (%r11,%rax,4)
+    movl $8, %edi
+    lea vfs_data+2048(%rip), %rsi
+    call ata_write_sector
     movl %r9d, %eax
     iretq
 3:  movl %edx, %r8d
@@ -892,7 +938,7 @@ exec_end:
 .equ exec_len, exec_end - exec_code
 
 
-msg_m1: .asciz "MeowOS v1.0 x86_64 M6: user libc\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M7: ATA persistence\n"
 msg_ata: .asciz "ATA "
 msg_nodisk: .asciz "NODEV\n"
 msg_pmm: .asciz "PMM "

@@ -181,7 +181,20 @@ LIBC OK
 ATA 0000004100000054000000410000004F
 ```
 
-即 `ATAO`。写回/MeowFS 挂载还没接喵。
+即 `ATAO`。
+
+## M7b：VFS 持久化（已完成）
+
+- 开机从 LBA8 读 512 字节到 `/hello.txt` 数据区；
+- 文件 `write` 后写回 LBA8；
+- 两次启动验证：
+
+```text
+boot1: ATA ATAOK... / ATAOK / VFS7 OK
+boot2: ATA VFS7...  / VFS7 OK
+```
+
+不是完整 MeowFS2，只是单文件单扇区持久化喵。
 
 ## 还没做
 
