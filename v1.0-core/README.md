@@ -168,6 +168,21 @@ LIBC OK
 000000001234ABCD
 ```
 
+## M7a：ATA PIO 读扇区（已完成）
+
+- primary slave，LBA28；
+- 初始化/等待 DRQ；
+- `ata_read_sector` 用 `rep insw`；
+- 启动读 LBA8，串口打印前 4 字节。
+
+串口：
+
+```text
+ATA 0000004100000054000000410000004F
+```
+
+即 `ATAO`。写回/MeowFS 挂载还没接喵。
+
 ## 还没做
 
 - 多进程调度；

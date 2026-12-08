@@ -98,6 +98,28 @@ kmain64:
     movb %ah, %al
     outb %al, $0x40
 
+    call ata_init
+    testl %eax, %eax
+    jz 9f
+    movl $8, %edi
+    lea ata_buf(%rip), %rsi
+    call ata_read_sector
+    testl %eax, %eax
+    jz 9f
+    lea msg_ata(%rip), %rsi
+    call serial_puts
+    lea ata_buf(%rip), %rdi
+    movl $4, %ecx
+1:  movzbl (%rdi), %eax
+    call serial_hex
+    incq %rdi
+    loop 1b
+    movb $'\n', %al
+    call serial_putc
+    jmp 8f
+9:  lea msg_nodisk(%rip), %rsi
+    call serial_puts
+8:
     /* copy user images: hello 0x180000, exec 0x1C0000 */
     lea user_code(%rip), %rsi
     movl $0x180000, %edi
@@ -158,6 +180,75 @@ setup_gdt:
 pmm_alloc:
     movq next_page(%rip), %rax
     addq $4096, next_page(%rip)
+    ret
+
+/* ---------------- ATA PIO read ---------------- */
+ata_init:
+    movw $0x3F6, %dx
+    movb $2, %al
+    outb %al, %dx
+    movw $0x1F6, %dx
+    movb $0xF0, %al
+    outb %al, %dx
+    movw $0x1F7, %dx
+    inb %dx, %al
+    cmpb $0, %al
+    je 1f
+    cmpb $0xFF, %al
+    je 1f
+    movl $1, %eax
+    ret
+1:  xorl %eax, %eax
+    ret
+
+ata_wait:
+    movl $100000, %ecx
+1:  movw $0x1F7, %dx
+    inb %dx, %al
+    testb $0x80, %al
+    jz 2f
+    loop 1b
+    xorl %eax, %eax
+    ret
+2:  testb $0x08, %al
+    jz 3f
+    movl $1, %eax
+    ret
+3:  xorl %eax, %eax
+    ret
+
+ata_read_sector:
+    movl %edi, %eax
+    shrl $24, %eax
+    orl $0xF0, %eax
+    movw $0x1F6, %dx
+    outb %al, %dx
+    movw $0x1F2, %dx
+    movb $1, %al
+    outb %al, %dx
+    movl %edi, %eax
+    movw $0x1F3, %dx
+    outb %al, %dx
+    shrl $8, %eax
+    movw $0x1F4, %dx
+    outb %al, %dx
+    shrl $8, %eax
+    movw $0x1F5, %dx
+    outb %al, %dx
+    movw $0x1F7, %dx
+    movb $0x20, %al
+    outb %al, %dx
+    call ata_wait
+    testl %eax, %eax
+    jz 1f
+    movl $256, %ecx
+    movq %rsi, %rdi
+    cld
+    movw $0x1F0, %dx
+    rep insw
+    movl $1, %eax
+    ret
+1:  xorl %eax, %eax
     ret
 
 /* ---------------- serial ---------------- */
@@ -802,6 +893,8 @@ exec_end:
 
 
 msg_m1: .asciz "MeowOS v1.0 x86_64 M6: user libc\n"
+msg_ata: .asciz "ATA "
+msg_nodisk: .asciz "NODEV\n"
 msg_pmm: .asciz "PMM "
 msg_exc: .asciz "EXC "
 
@@ -892,4 +985,5 @@ ticks: .skip 8
 next_page: .skip 8
 vfs_off: .skip 32
 vfs_data: .skip 4096
+ata_buf: .skip 512
 idt_desc: .skip 10
