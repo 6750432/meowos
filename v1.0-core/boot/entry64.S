@@ -11,9 +11,6 @@ long_entry:
     movw %ax, %ss
     movq $0x90000, %rsp
     xorq %rbp, %rbp
-    movw $0x3F8, %dx
-    movb $'X', %al
-    outb %al, %dx
     call kmain64
 1:
     cli
