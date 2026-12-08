@@ -22,6 +22,14 @@ fi
     cat <<'CMDS'
 help
 ls
+pkg install primes
+run primes.meow
+pkg install cat
+run cat.meow
+grep MeowOS hello.meow
+wc hello.meow
+cp hello.meow copy.meow
+rm copy.meow
 say 42 meow
 let x = 7 meow
 say x * 6 meow
@@ -62,10 +70,16 @@ check() {
     fi
 }
 
-check "MeowOS 0.1"
+check "MeowOS 0.2"
 check "[ok] MeowLang engine loaded"
 check "MeowOS commands"
 check "fib.meow"
+check "installed primes"
+check "29"
+check "meow!"
+check "MeowOS says hello!"
+check "lines,"
+check "copied hello.meow"
 check "42"
 check "10"
 check "6"

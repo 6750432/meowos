@@ -55,6 +55,7 @@ typedef struct {
 } Builtin;
 
 static Scope g_globals;
+static Frame g_frames[MAX_CALL_DEPTH];
 static Func *g_functions;
 static char g_error[256];
 static int g_error_line;
@@ -1078,18 +1079,13 @@ static Value call_user(Func *fn, Value *args, int argc, int line, Frame *caller)
         return v_nil();
     }
 
-    frame = (Frame *)kmalloc(sizeof(Frame));
-    if (frame == NULL) {
-        errorf(line, "内存不够开一个新的猫窝喵");
-        return v_nil();
-    }
-    kmemset(frame, 0, sizeof(Frame));
+    frame = &g_frames[g_call_depth];
+    frame->locals.count = 0;
     frame->is_function = 1;
 
     for (i = 0; i < argc; i++) {
         if (!scope_define(&frame->locals, fn->params[i], args[i], line)) {
             scope_clear(&frame->locals);
-            kfree(frame);
             return v_nil();
         }
     }
@@ -1106,7 +1102,6 @@ static Value call_user(Func *fn, Value *args, int argc, int line, Frame *caller)
     }
 
     scope_clear(&frame->locals);
-    kfree(frame);
     return result;
 }
 
@@ -1670,7 +1665,7 @@ LangResult lang_run(const char *source, const char *origin) {
         return need_more ? LANG_NEED_MORE : LANG_PARSE_ERROR;
     }
 
-    kmemset(&frame, 0, sizeof(frame));
+    frame.locals.count = 0;
     frame.is_function = 0;
     status = exec_block(program, &frame);
     scope_clear(&frame.locals);

@@ -5,6 +5,7 @@
 #include "input.h"
 #include "kstring.h"
 #include "lang.h"
+#include "pkg.h"
 #include "timer.h"
 #include "types.h"
 
@@ -54,6 +55,11 @@ static void cmd_help(void) {
     console_write("  run FILE, 跑 FILE      run a MeowLang program\n");
     console_write("  edit FILE, 写 FILE     edit until 'meowend'\n");
     console_write("  rm FILE, 删 FILE       delete a file\n");
+    console_write("  cp SRC DST, mv SRC DST copy / rename files\n");
+    console_write("  wc FILE, head FILE [N] line/word/byte count, first lines\n");
+    console_write("  grep PAT FILE          search text\n");
+    console_write("  echo TEXT, df          print text / ramfs usage\n");
+    console_write("  pkg [list|install|remove]  optional MeowLang packages\n");
     console_write("  clear, 清屏            clear the screen\n");
     console_write("  uptime, 时间           show ticks\n");
     console_write("  mem, 内存              heap usage\n");
@@ -67,7 +73,7 @@ static void cmd_help(void) {
 
 static void cmd_about(void) {
     console_set_color(COLOR_CYAN);
-    console_write("MeowOS 0.1 / 喵OS 0.1\n");
+    console_write("MeowOS 0.2 / 喵OS 0.2\n");
     console_set_color(COLOR_GREEN);
     console_write("  A tiny 32-bit x86 operating system written in freestanding C.\n");
     console_write("  一个用纯 C 写的 32 位小操作系统，壳子是喵言喵语喵。\n");
@@ -76,16 +82,232 @@ static void cmd_about(void) {
     console_write("  Build: gcc + binutils + make.\n");
 }
 
+static void strip_quotes(char *s) {
+    u32 len;
+    if (s == NULL) return;
+    ktrim(s);
+    len = kstrlen(s);
+    if (len >= 2 && ((s[0] == '"' && s[len - 1] == '"') ||
+                     (s[0] == '\'' && s[len - 1] == '\''))) {
+        kmemmove(s, s + 1, len - 2);
+        s[len - 2] = '\0';
+    }
+}
+
 static void cmd_ls(void) {
     fs_list();
 }
 
+static int split_two(char *args, char **first, char **second) {
+    char *p = args;
+    *first = args;
+    while (*p != '\0' && *p != ' ' && *p != '\t') p++;
+    if (*p == '\0') return 0;
+    *p++ = '\0';
+    while (*p == ' ' || *p == '\t') p++;
+    *second = p;
+    return *p != '\0';
+}
+
+static void cmd_cp(const char *args) {
+    char buffer[LINE_MAX];
+    char *src;
+    char *dst;
+    const char *data;
+    kstrncpy(buffer, args, sizeof(buffer) - 1);
+    buffer[sizeof(buffer) - 1] = '\0';
+    if (!split_two(buffer, &src, &dst)) {
+        console_write("usage: cp SRC DST / 复制 源 目标\n");
+        return;
+    }
+    strip_quotes(src);
+    strip_quotes(dst);
+    data = fs_read(src);
+    if (data == NULL) {
+        console_printf("喵？没有这个文件：%s\n", src);
+        return;
+    }
+    if (fs_write(dst, data, fs_size(src))) {
+        console_printf("copied %s -> %s\n", src, dst);
+    } else {
+        console_write("喵！复制失败，可能文件太多或目标太长喵。\n");
+    }
+}
+
+static void cmd_mv(const char *args) {
+    char buffer[LINE_MAX];
+    char *src;
+    char *dst;
+    const char *data;
+    kstrncpy(buffer, args, sizeof(buffer) - 1);
+    buffer[sizeof(buffer) - 1] = '\0';
+    if (!split_two(buffer, &src, &dst)) {
+        console_write("usage: mv SRC DST / 移动 源 目标\n");
+        return;
+    }
+    strip_quotes(src);
+    strip_quotes(dst);
+    data = fs_read(src);
+    if (data == NULL) {
+        console_printf("喵？没有这个文件：%s\n", src);
+        return;
+    }
+    if (!fs_write(dst, data, fs_size(src))) {
+        console_write("喵！移动失败喵。\n");
+        return;
+    }
+    fs_delete(src);
+    console_printf("moved %s -> %s\n", src, dst);
+}
+
+static void cmd_wc(const char *args) {
+    const char *data;
+    char clean[FS_NAME_MAX];
+    u32 bytes;
+    u32 lines = 0;
+    u32 words = 0;
+    int in_word = 0;
+    u32 i;
+    if (args == NULL || *args == '\0') {
+        console_write("usage: wc FILE / 字数 文件名\n");
+        return;
+    }
+    kstrncpy(clean, args, sizeof(clean) - 1);
+    clean[sizeof(clean) - 1] = '\0';
+    strip_quotes(clean);
+    args = clean;
+    data = fs_read(args);
+    if (data == NULL) {
+        console_printf("喵？没有这个文件：%s\n", args);
+        return;
+    }
+    bytes = fs_size(args);
+    for (i = 0; i < bytes; i++) {
+        char c = data[i];
+        if (c == '\n') lines++;
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            in_word = 0;
+        } else if (!in_word) {
+            words++;
+            in_word = 1;
+        }
+    }
+    console_printf("%u lines, %u words, %u bytes  %s\n",
+                   lines, words, bytes, args);
+}
+
+static void cmd_head(const char *args) {
+    char buffer[LINE_MAX];
+    char *file;
+    char *num_text;
+    const char *data;
+    int want = 10;
+    int value;
+    u32 i;
+    int printed = 0;
+
+    kstrncpy(buffer, args, sizeof(buffer) - 1);
+    buffer[sizeof(buffer) - 1] = '\0';
+    if (!split_two(buffer, &file, &num_text)) {
+        file = buffer;
+        num_text = NULL;
+    }
+    strip_quotes(file);
+    if (num_text != NULL) {
+        strip_quotes(num_text);
+        value = katoi(num_text);
+        if (value > 0) want = value;
+    }
+    data = fs_read(file);
+    if (data == NULL) {
+        console_printf("喵？没有这个文件：%s\n", file);
+        return;
+    }
+    for (i = 0; data[i] != '\0' && printed < want; i++) {
+        console_putc(data[i]);
+        if (data[i] == '\n') printed++;
+    }
+    if (i > 0 && data[i - 1] != '\n') console_putc('\n');
+}
+
+static void cmd_grep(const char *args) {
+    char buffer[LINE_MAX];
+    char line[LINE_MAX];
+    char *pattern;
+    char *file;
+    const char *data;
+    u32 i = 0;
+    u32 n = 0;
+    int found = 0;
+
+    kstrncpy(buffer, args, sizeof(buffer) - 1);
+    buffer[sizeof(buffer) - 1] = '\0';
+    if (!split_two(buffer, &pattern, &file)) {
+        console_write("usage: grep PATTERN FILE / 找 词 文件\n");
+        return;
+    }
+    strip_quotes(pattern);
+    strip_quotes(file);
+    data = fs_read(file);
+    if (data == NULL) {
+        console_printf("喵？没有这个文件：%s\n", file);
+        return;
+    }
+    for (;;) {
+        char c = data[i];
+        if (c == '\n' || c == '\0') {
+            line[n] = '\0';
+            if (kcontains(line, pattern)) {
+                console_write(line);
+                console_putc('\n');
+                found = 1;
+            }
+            n = 0;
+            if (c == '\0') break;
+        } else if (n + 1 < sizeof(line)) {
+            line[n++] = c;
+        }
+        i++;
+    }
+    if (!found) {
+        console_printf("喵？%s 里没有找到「%s」喵。\n", file, pattern);
+    }
+}
+
+static void cmd_echo(const char *args) {
+    char clean[LINE_MAX];
+    if (args == NULL) {
+        console_putc('\n');
+        return;
+    }
+    kstrncpy(clean, args, sizeof(clean) - 1);
+    clean[sizeof(clean) - 1] = '\0';
+    strip_quotes(clean);
+    console_write(clean);
+    console_putc('\n');
+}
+
+static void cmd_df(void) {
+    u32 bytes = 0;
+    int i;
+    for (i = 0; i < fs_count(); i++) {
+        bytes += fs_size_at(i);
+    }
+    console_printf("ramfs: %d/%d files, %u/%u bytes\n",
+                   fs_count(), 16, bytes, 16u * 4096u);
+}
+
 static void cmd_cat(const char *name) {
     const char *data;
+    char clean[FS_NAME_MAX];
     if (name == NULL || *name == '\0') {
         console_write("usage: cat FILE / 看 文件名\n");
         return;
     }
+    kstrncpy(clean, name, sizeof(clean) - 1);
+    clean[sizeof(clean) - 1] = '\0';
+    strip_quotes(clean);
+    name = clean;
     data = fs_read(name);
     if (data == NULL) {
         console_set_color(COLOR_RED);
@@ -100,10 +322,15 @@ static void cmd_cat(const char *name) {
 }
 
 static void cmd_rm(const char *name) {
+    char clean[FS_NAME_MAX];
     if (name == NULL || *name == '\0') {
         console_write("usage: rm FILE / 删 文件名\n");
         return;
     }
+    kstrncpy(clean, name, sizeof(clean) - 1);
+    clean[sizeof(clean) - 1] = '\0';
+    strip_quotes(clean);
+    name = clean;
     if (fs_delete(name)) {
         console_printf("deleted / 删掉了：%s\n", name);
     } else {
@@ -115,11 +342,16 @@ static void cmd_edit(const char *name) {
     char buffer[EDIT_MAX + 1];
     u32 length = 0;
     char line[LINE_MAX];
+    char clean[FS_NAME_MAX];
 
     if (name == NULL || *name == '\0') {
         console_write("usage: edit FILE / 写 文件名\n");
         return;
     }
+    kstrncpy(clean, name, sizeof(clean) - 1);
+    clean[sizeof(clean) - 1] = '\0';
+    strip_quotes(clean);
+    name = clean;
     console_printf("editing %s ; finish with 'meowend' / 输入 喵完 结束喵\n", name);
 
     for (;;) {
@@ -169,12 +401,17 @@ static void run_language_source(const char *source, const char *origin) {
 
 static void cmd_run(const char *name) {
     const char *source;
+    char clean[FS_NAME_MAX];
     LangResult result;
 
     if (name == NULL || *name == '\0') {
         console_write("usage: run FILE / 跑 文件名\n");
         return;
     }
+    kstrncpy(clean, name, sizeof(clean) - 1);
+    clean[sizeof(clean) - 1] = '\0';
+    strip_quotes(clean);
+    name = clean;
     source = fs_read(name);
     if (source == NULL) {
         console_printf("喵？没有这个文件：%s\n", name);
@@ -254,6 +491,30 @@ static void execute_line(char *line) {
         handled = 1;
     } else if (kstrcmp(command, "rm") == 0 || kstrcmp(command, "删") == 0) {
         cmd_rm(args);
+        handled = 1;
+    } else if (kstrcmp(command, "cp") == 0 || kstrcmp(command, "复制") == 0) {
+        cmd_cp(args);
+        handled = 1;
+    } else if (kstrcmp(command, "mv") == 0 || kstrcmp(command, "移动") == 0) {
+        cmd_mv(args);
+        handled = 1;
+    } else if (kstrcmp(command, "wc") == 0 || kstrcmp(command, "字数") == 0) {
+        cmd_wc(args);
+        handled = 1;
+    } else if (kstrcmp(command, "head") == 0 || kstrcmp(command, "头") == 0) {
+        cmd_head(args);
+        handled = 1;
+    } else if (kstrcmp(command, "grep") == 0 || kstrcmp(command, "找") == 0) {
+        cmd_grep(args);
+        handled = 1;
+    } else if (kstrcmp(command, "echo") == 0 || kstrcmp(command, "回声") == 0) {
+        cmd_echo(args);
+        handled = 1;
+    } else if (kstrcmp(command, "df") == 0 || kstrcmp(command, "空间") == 0) {
+        cmd_df();
+        handled = 1;
+    } else if (kstrcmp(command, "pkg") == 0 || kstrcmp(command, "包") == 0) {
+        pkg_command(args);
         handled = 1;
     } else if (kstrcmp(command, "edit") == 0 || kstrcmp(command, "写") == 0) {
         cmd_edit(args);
