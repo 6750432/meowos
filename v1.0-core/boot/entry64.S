@@ -3,6 +3,11 @@
 .global long_entry
 .extern kmain64
 long_entry:
+    movabs $0xFFFFFFFF80000000, %rax
+    lea high_entry(%rip), %rcx
+    addq %rax, %rcx
+    jmp *%rcx
+high_entry:
     movw $0x10, %ax
     movw %ax, %ds
     movw %ax, %es

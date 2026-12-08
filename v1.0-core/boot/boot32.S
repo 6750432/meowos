@@ -13,7 +13,7 @@ _start:
     /* zero PML4 / PDPT / PD */
     movl $0x200000, %edi
     xorl %eax, %eax
-    movl $0xC00, %ecx
+    movl $0x1400, %ecx
     cld
     rep stosl
 
@@ -26,6 +26,14 @@ _start:
     /* one 2 MiB identity page: 0..2 MiB */
     movl $0x83, %eax
     movl %eax, 0x202000
+
+    /* higher-half alias: PML4[511] -> PDPT_H[510] -> PD_H[0] */
+    movl $0x204003, %eax
+    movl %eax, 0x200FF8
+    movl $0x205003, %eax
+    movl %eax, 0x204FF0
+    movl $0x83, %eax
+    movl %eax, 0x205000
 
     /* PAE + PSE */
     movl %cr4, %eax

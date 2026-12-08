@@ -4,37 +4,44 @@
 
 ## M0（已完成）
 
-```text
-MeowBoot (MBR + stage2)
-  -> 32-bit trampoline at 1 MiB
-  -> PAE + 4-level paging + EFER.LME + CR0.PG
-  -> far jump to 64-bit code selector 0x08
-  -> 64-bit kmain64()
-  -> serial: MeowOS v1.0 x86_64 long mode
-```
+- 自写 MeowBoot 加载 64 位内核；
+- PAE + 4 级页表 + EFER.LME + CR0.PG；
+- 2 MiB identity page 覆盖 0..2 MiB；
+- far jump 到 64 位 code selector 0x08。
 
-M0 使用 **2 MiB identity page** 覆盖 0..2 MiB，内核、GDT、栈都在里面喵。  
-4 KiB 页表版本已试过，但 far jump 会 page fault；M0 先用 2 MiB 页，M1 再上 higher-half 和完整页表喵。
-
-## M1a（纯汇编，已完成）
-
-不链 C，`kernel/kmain64.S` 直接汇编成机器码喵：
+## M1a（纯汇编）
 
 - 64 位 IDT，48 个 gate；
-- 0..31 CPU 异常入口；
+- 0..31 异常入口；
 - 32..47 IRQ 入口；
 - PIC remap 到 `0x20..0x2F`；
-- PIT 100 Hz，IRQ0 每秒打印 `.`；
-- PS/2 键盘 IRQ1，打印 `K` + scancode；
-- 串口输出，不依赖 libc。
+- PIT 100 Hz；
+- PS/2 键盘 IRQ1。
 
-预期串口喵：
+## M1b（纯汇编）
+
+- 64 位 GDT：null / code / data / TSS；
+- TSS 104 字节，RSP0=0x90000，I/O map base=0x68；
+- `ltr 0x18`；
+- higher-half **alias**：PML4[511] -> PDPT[510] -> 2 MiB page；
+- 64 位入口先跳 `0xFFFFFFFF80101000`；
+- bump 物理页分配器，起始 0x300000；
+- 串口实测：
 
 ```text
 MeowBoot 0.9
-MeowOS v1.0 x86_64 M1: IDT/PIC/PIT/keyboard
+MeowOS v1.0 x86_64 M1b: GDT/TSS/higher-half alias
+PMM 00300000
 .....
 ```
+
+## 还没做
+
+- 真正的 higher-half 重链接（现在是 alias，代码仍链接在 1 MiB）；
+- 完整物理页位图/释放；
+- 4 KiB 页表版 far jump 仍有 bug，暂用 2 MiB 页；
+- 异常错误码/CS/EIP 完整栈帧；
+- 用户态、调度器、VFS。
 
 ## 构建 / 运行
 
@@ -43,11 +50,3 @@ make -C v1.0-core
 qemu-system-x86_64 -m 256M -display none -serial stdio \
   -drive file=v1.0-core/build/meowos64.img,format=raw,if=ide -boot c
 ```
-
-## 下一步 M1b
-
-- 64 位 GDT/TSS；
-- higher-half 内核；
-- 物理页分配器；
-- 异常错误码/CS/EIP 完整打印；
-- 4 KiB 页表版 far jump 修复喵。

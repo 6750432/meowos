@@ -10,6 +10,16 @@ kmain64:
     call serial_init
     lea msg_m1(%rip), %rsi
     call serial_puts
+    call setup_gdt
+
+    /* bump physical page allocator smoke test */
+    movq $0x300000, next_page(%rip)
+    call pmm_alloc
+    lea msg_pmm(%rip), %rsi
+    call serial_puts
+    call serial_hex
+    movb $'\n', %al
+    call serial_putc
 
     /* zero IDT (4096 bytes) */
     lea idt(%rip), %rdi
@@ -76,6 +86,43 @@ kmain64:
 2:
     hlt
     jmp 2b
+
+/* ---------------- GDT / TSS ---------------- */
+setup_gdt:
+    /* zero 104-byte TSS */
+    lea tss(%rip), %rdi
+    xorl %eax, %eax
+    movl $13, %ecx
+    rep stosq
+    lea tss(%rip), %rdi
+    movq $0x90000, 4(%rdi)      /* RSP0 */
+    movw $0x68, 102(%rdi)       /* I/O map base */
+
+    /* TSS descriptor at GDT entry 3 */
+    lea gdt64(%rip), %rdi
+    lea tss(%rip), %rax
+    movw $0x67, 24(%rdi)
+    movw %ax, 26(%rdi)
+    shrq $16, %rax
+    movb %al, 28(%rdi)
+    movb $0x89, 29(%rdi)
+    movb $0, 30(%rdi)
+    shrq $8, %rax
+    movb %al, 31(%rdi)
+    shrq $8, %rax
+    movl %eax, 32(%rdi)
+    movl $0, 36(%rdi)
+
+    lgdt gdt64_desc(%rip)
+    movw $0x18, %ax
+    ltr %ax
+    ret
+
+/* ---------------- physical page allocator ---------------- */
+pmm_alloc:
+    movq next_page(%rip), %rax
+    addq $4096, next_page(%rip)
+    ret
 
 /* ---------------- serial ---------------- */
 serial_init:
@@ -256,10 +303,23 @@ irq_eoi:
     iretq
 
 .section .rodata
-msg_m1: .asciz "MeowOS v1.0 x86_64 M1: IDT/PIC/PIT/keyboard\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M1b: GDT/TSS/higher-half alias\n"
+msg_pmm: .asciz "PMM "
 msg_exc: .asciz "EXC "
 
 .section .data
+.align 16
+gdt64:
+    .quad 0
+    .quad 0x00AF9A000000FFFF
+    .quad 0x00CF92000000FFFF
+    .quad 0
+    .quad 0
+gdt64_end:
+gdt64_desc:
+    .word gdt64_end - gdt64 - 1
+    .quad gdt64
+
 .align 8
 isr_table:
     .quad isr0,isr1,isr2,isr3,isr4,isr5,isr6,isr7
@@ -272,6 +332,9 @@ isr_table:
 .section .bss
 .align 16
 idt: .skip 4096
+.align 16
+tss: .skip 104
 .align 8
 ticks: .skip 8
+next_page: .skip 8
 idt_desc: .skip 10
