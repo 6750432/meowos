@@ -18,13 +18,13 @@ _start:
     rep stosl
 
     /* PML4[0] -> PDPT, PDPT[0] -> PD */
-    movl $0x201003, %eax
+    movl $0x201007, %eax
     movl %eax, 0x200000
-    movl $0x202003, %eax
+    movl $0x202007, %eax
     movl %eax, 0x201000
 
     /* one 2 MiB identity page: 0..2 MiB */
-    movl $0x83, %eax
+    movl $0x87, %eax
     movl %eax, 0x202000
 
     /* higher-half alias: PML4[511] -> PDPT_H[510] -> PD_H[0] */

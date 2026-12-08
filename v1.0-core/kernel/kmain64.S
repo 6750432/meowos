@@ -82,7 +82,21 @@ kmain64:
     movb %ah, %al
     outb %al, $0x40
 
+    /* copy raw user hello to 0x180000 */
+    lea user_code(%rip), %rsi
+    movl $0x180000, %edi
+    movl $user_len, %ecx
+    cld
+    rep movsb
+
     sti
+    /* iretq to ring3: SS, RSP, RFLAGS, CS, RIP */
+    pushq $0x33
+    pushq $0x1A0000
+    pushq $0x202
+    pushq $0x2B
+    pushq $0x180000
+    iretq
 2:
     hlt
     jmp 2b
@@ -255,6 +269,21 @@ IRQ 45
 IRQ 46
 IRQ 47
 
+syscall_entry:
+    /* user: eax=1, ebx=ptr, ecx=len */
+    movl %ebx, %esi
+    movl %ecx, %r8d
+1:  testl %r8d, %r8d
+    jz 3f
+    movzbl (%rsi), %eax
+    call serial_putc
+    incq %rsi
+    decl %r8d
+    jmp 1b
+3:  cli
+    hlt
+    jmp 3b
+
 isr_common:
     movq (%rsp), %rax
     lea msg_exc(%rip), %rsi
@@ -303,6 +332,18 @@ irq_eoi:
     iretq
 
 .section .rodata
+.align 8
+user_code:
+    .byte 0xB8,0x01,0x00,0x00,0x00      /* mov eax,1 */
+    .byte 0xBB,0x20,0x00,0x18,0x00      /* mov ebx,0x180020 */
+    .byte 0xB9,0x0B,0x00,0x00,0x00      /* mov ecx,11 */
+    .byte 0xCD,0x80                      /* int 0x80 */
+    .byte 0xEB,0xFE                      /* jmp $ */
+    .fill 13,1,0x90
+    .ascii "USER HELLO\n"
+user_end:
+.equ user_len, user_end - user_code
+
 msg_m1: .asciz "MeowOS v1.0 x86_64 M1b: GDT/TSS/higher-half alias\n"
 msg_pmm: .asciz "PMM "
 msg_exc: .asciz "EXC "
@@ -315,6 +356,8 @@ gdt64:
     .quad 0x00CF92000000FFFF
     .quad 0
     .quad 0
+    .quad 0x00AFFA000000FFFF
+    .quad 0x00CFF2000000FFFF
 gdt64_end:
 gdt64_desc:
     .word gdt64_end - gdt64 - 1
