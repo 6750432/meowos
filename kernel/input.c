@@ -82,6 +82,7 @@ int input_readline(char *buffer, u32 size, const char *prompt) {
         if (c >= 32 && length + 1 < size) {
             buffer[length++] = (char)c;
             console_putc((char)c);
+            console_flush();
         }
     }
 }

@@ -18,6 +18,7 @@ void console_init(void);
 void console_clear(void);
 void console_putc(char c);
 void console_write(const char *s);
+void console_flush(void);
 void console_set_color(u8 color);
 void console_printf(const char *fmt, ...);
 

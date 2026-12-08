@@ -13,6 +13,28 @@ static u8 current_color = COLOR_GREEN;
 /* ------------------------------------------------------------ 串口喵 */
 
 #define COM1 0x3F8
+#define SERIAL_BUFFER 4096
+
+static char serial_buffer[SERIAL_BUFFER];
+static u32 serial_length;
+
+static void serial_drain(void) {
+    u32 i;
+    for (i = 0; i < serial_length; i++) {
+        serial_putc(serial_buffer[i]);
+    }
+    serial_length = 0;
+}
+
+static void serial_queue(char c) {
+    if (serial_length >= SERIAL_BUFFER) {
+        serial_drain();
+    }
+    serial_buffer[serial_length++] = c;
+    if (c == '\n' || c == '\r' || c == '\b') {
+        serial_drain();
+    }
+}
 
 void serial_init(void) {
     outb(COM1 + 1, 0x00); /* 关串口中断 */
@@ -106,6 +128,7 @@ static void vga_putc(char c) {
 
 void console_init(void) {
     serial_init();
+    serial_length = 0;
     cursor_row = 0;
     cursor_col = 0;
     current_color = COLOR_GREEN;
@@ -127,14 +150,19 @@ void console_set_color(u8 color) {
 }
 
 void console_putc(char c) {
-    serial_putc(c);
+    serial_queue(c);
     vga_putc(c);
+}
+
+void console_flush(void) {
+    serial_drain();
 }
 
 void console_write(const char *s) {
     while (s != NULL && *s != '\0') {
         console_putc(*s++);
     }
+    console_flush();
 }
 
 /* ------------------------------------------------------------ printf 喵 */
