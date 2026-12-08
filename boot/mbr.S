@@ -125,7 +125,7 @@ boot_drive:
     .byte 0
 
 msg_start:
-    .asciz "MeowBoot 0.7\r\n"
+    .asciz "MeowBoot 0.8\r\n"
 msg_fail:
     .asciz "disk read failed\r\n"
 

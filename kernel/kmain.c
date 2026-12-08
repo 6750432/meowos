@@ -1,5 +1,6 @@
 #include "console.h"
 #include "fs.h"
+#include "diskfs.h"
 #include "gdt.h"
 #include "heap.h"
 #include "idt.h"
@@ -13,7 +14,7 @@
 
 static const char *BOOT_BANNER =
     "\n"
-    "  /\\_/\\   MeowOS 0.7\n"
+    "  /\\_/\\   MeowOS 0.8\n"
     " ( o.o )  a tiny pure-C operating system\n"
     "  > ^ <   with a MeowLang shell\n"
     "\n";
@@ -45,6 +46,7 @@ void kernel_main(u32 magic, void *mbi) {
     timer_init();
     input_init();
     fs_init();
+    diskfs_init();
     lang_init();
 
     console_write("[ok] GDT / IDT / PIC\n");

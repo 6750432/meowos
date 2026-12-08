@@ -3,7 +3,7 @@ LD      := ld
 QEMU    ?= qemu-system-i386
 NM      := nm
 BUILD   := build
-VERSION := 0.7.0
+VERSION := 0.8.0
 DISTDIR := dist/meowos-$(VERSION)
 
 HOST_IP ?= $(shell ip -4 -o addr show scope global 2>/dev/null | awk 'NR==1{split($$4,a,"/"); print a[1]}')
@@ -24,7 +24,7 @@ LDFLAGS := -m elf_i386 -T linker.ld -nostdlib
 SRCS_C := kernel/kmain.c kernel/console.c kernel/kstring.c kernel/heap.c \
           kernel/gdt.c kernel/idt.c kernel/pic.c kernel/isr.c \
           kernel/timer.c kernel/keyboard.c kernel/input.c kernel/fs.c \
-          kernel/shell.c kernel/pkg.c kernel/video.c kernel/fwcfg.c kernel/net.c kernel/audio.c lang/value.c lang/lexer.c lang/parser.c lang/interp.c
+          kernel/shell.c kernel/pkg.c kernel/video.c kernel/fwcfg.c kernel/net.c kernel/audio.c kernel/ata.c kernel/diskfs.c lang/value.c lang/lexer.c lang/parser.c lang/interp.c
 SRCS_S := boot/boot.S boot/isr.S
 
 OBJS := $(patsubst %.c,$(BUILD)/%.o,$(SRCS_C)) \
@@ -32,11 +32,12 @@ OBJS := $(patsubst %.c,$(BUILD)/%.o,$(SRCS_C)) \
 DEPS := $(patsubst %.c,$(BUILD)/%.d,$(SRCS_C))
 
 QEMUFLAGS ?= -m 64M -display none -serial stdio -monitor none -no-reboot
+DATA ?= $(BUILD)/meowdata.img
 VIDEO ?= /tmp/meow.mwv
 AUDIODEV ?= -audiodev wav,id=snd0,path=/tmp/meow-audio.wav
 QEMU_EXTRA ?=
 
-.PHONY: all run run-kernel run-video run-net run-img img iso clean test check bench release debug dist
+.PHONY: all run run-kernel run-video run-net run-img img data iso clean test test-persist check bench release debug dist
 
 all: $(BUILD)/meowos.elf
 
@@ -52,26 +53,33 @@ $(BUILD)/meowos.elf: $(OBJS) linker.ld
 	$(LD) $(LDFLAGS) -o $@ $(OBJS)
 	@echo "built $@"
 
-run: $(BUILD)/meowos.img
-	$(QEMU) $(QEMUFLAGS) $(QEMU_EXTRA) -drive file=$<,format=raw,if=ide -boot c
+run: $(BUILD)/meowos.img $(DATA)
+	$(QEMU) $(QEMUFLAGS) $(QEMU_EXTRA) -drive file=$<,format=raw,if=ide -boot c \
+		-drive file=$(DATA),format=raw,if=ide,index=1
 
 run-kernel: $(BUILD)/meowos.elf
 	$(QEMU) $(QEMUFLAGS) $(QEMU_EXTRA) -kernel $<
 
-run-video: $(BUILD)/meowos.img
+run-video: $(BUILD)/meowos.img $(DATA)
 	$(QEMU) $(QEMUFLAGS) $(QEMU_EXTRA) -drive file=$<,format=raw,if=ide -boot c \
+		-drive file=$(DATA),format=raw,if=ide,index=1 \
 		-fw_cfg name=opt/meow/video,file=$(VIDEO) \
 		$(AUDIODEV) -device sb16,audiodev=snd0
 
-run-net: $(BUILD)/meowos.img
+run-net: $(BUILD)/meowos.img $(DATA)
 	$(QEMU) $(QEMUFLAGS) $(QEMU_EXTRA) -drive file=$<,format=raw,if=ide -boot c \
+		-drive file=$(DATA),format=raw,if=ide,index=1 \
 		-netdev user,id=n0,hostfwd=udp:127.0.0.1:1234-10.0.2.15:12345 \
 		-device rtl8139,netdev=n0
 
-img: $(BUILD)/meowos.img
+data: $(DATA)
 
-run-img: $(BUILD)/meowos.img
-	$(QEMU) $(QEMUFLAGS) $(QEMU_EXTRA) -drive file=$<,format=raw,if=ide -boot c
+$(DATA):
+	@mkdir -p $(dir $@)
+	truncate -s 8M $@
+	@echo "built $@"
+
+img: $(BUILD)/meowos.img
 
 $(BUILD)/mbr.o: boot/mbr.S
 	@mkdir -p $(dir $@)
@@ -113,7 +121,7 @@ iso: $(BUILD)/meowos.elf
 	@command -v mformat >/dev/null 2>&1 || { echo "need mtools (mformat)"; exit 1; }
 	@mkdir -p $(BUILD)/iso/boot/grub
 	cp $(BUILD)/meowos.elf $(BUILD)/iso/boot/meowos.elf
-	printf 'set timeout=3\nset default=0\nmenuentry "MeowOS 0.7 (live)" {\n  multiboot /boot/meowos.elf\n  boot\n}\nmenuentry "Reboot" {\n  reboot\n}\n' \
+	printf 'set timeout=3\nset default=0\nmenuentry "MeowOS 0.8 (live)" {\n  multiboot /boot/meowos.elf\n  boot\n}\nmenuentry "Reboot" {\n  reboot\n}\n' \
 		> $(BUILD)/iso/boot/grub/grub.cfg
 	grub-mkrescue -o $(BUILD)/meowos.iso $(BUILD)/iso
 	@echo "built $(BUILD)/meowos.iso"
@@ -123,6 +131,9 @@ test: $(BUILD)/meowos.img
 
 bench: $(BUILD)/meowos.img
 	python3 tests/bench.py
+
+test-persist: $(BUILD)/meowos.img
+	bash tests/persist.sh
 
 check: $(BUILD)/meowos.elf
 	@nm -u $(BUILD)/meowos.elf | grep . && echo "undefined symbols!" || true

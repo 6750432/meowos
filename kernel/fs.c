@@ -1,6 +1,7 @@
 #include "fs.h"
 #include "console.h"
 #include "kstring.h"
+#include "diskfs.h"
 
 typedef struct {
     int used;
@@ -51,6 +52,7 @@ int fs_write(const char *name, const char *data, u32 length) {
     kmemcpy(file->data, data, length);
     file->data[length] = '\0';
     file->size = length;
+    if (diskfs_ready()) diskfs_sync_file(file->name, file->data, length);
     return 1;
 }
 
@@ -73,6 +75,7 @@ int fs_delete(const char *name) {
     if (file == NULL) {
         return 0;
     }
+    if (diskfs_ready()) diskfs_delete_file(file->name);
     file->used = 0;
     file->name[0] = '\0';
     file->size = 0;
@@ -174,7 +177,7 @@ void fs_init(void) {
                  "记住 鱼 是 3 喵\n"
                  "说 \"我有{鱼}条鱼喵\" 喵\n");
     fs_write_str("readme.txt",
-                 "MeowOS 0.7 - a minimal live distribution\n"
+                 "MeowOS 0.8 - a minimal live distribution\n"
                  "A tiny pure-C operating system with a MeowLang shell.\n"
                  "Try: ls, cat hello.meow, run fib.meow, pkg, help\n"
                  "Tools: cp, mv, wc, head, grep, echo, df\n"

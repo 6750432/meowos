@@ -1,14 +1,14 @@
-# 喵OS / MeowOS 0.7
+# 喵OS / MeowOS 0.8
 
 ```text
-  /\_/\   MeowOS 0.7
+  /\_/\   MeowOS 0.8
  ( o.o )  a tiny pure-C operating system
   > ^ <   with a MeowLang shell
 ```
 
 > 一台用纯 C 写的、壳子是喵言喵语的最小 live 发行版喵。
 
-喵OS 0.7 是一个**完整的最小 live 发行版**喵：32 位 x86、自写 MeowBoot（BIOS 引导）启动、VBE 帧缓冲/串口控制台、GDT/IDT/PIC/PIT、PS/2 键盘、8 MiB 堆、RAM 文件系统、shell、编辑器、基础文件工具、可选喵包，以及用 C 重写的喵言喵语解释器喵。
+喵OS 0.8 是一个**完整的最小 live 发行版**喵：32 位 x86、自写 MeowBoot（BIOS 引导）启动、VBE 帧缓冲/串口控制台、GDT/IDT/PIC/PIT、PS/2 键盘、8 MiB 堆、RAM 文件系统、shell、编辑器、基础文件工具、可选喵包，以及用 C 重写的喵言喵语解释器喵。
 
 界面是二次元柔和配色喵：夜空蓝背景、薄荷绿正文、天空蓝标题、樱花粉/薰衣草紫提示喵。
 
@@ -30,16 +30,16 @@ make dist           # 生成可分发 ISO + ELF + 源码包 + SHA256SUMS
 `make dist` 会产出：
 
 ```text
-dist/meowos-0.7.0/meowos-0.7.0.img
-dist/meowos-0.7.0/meowos-0.7.0.elf
-dist/meowos-0.7.0/SHA256SUMS
-dist/meowos-0.7.0-src.tar.gz
+dist/meowos-0.8.0/meowos-0.8.0.img
+dist/meowos-0.8.0/meowos-0.8.0.elf
+dist/meowos-0.8.0/SHA256SUMS
+dist/meowos-0.8.0-src.tar.gz
 ```
 
 也可以直接把发行镜像喂给 QEMU 喵：
 
 ```bash
-qemu-system-i386 -m 64M -drive file=dist/meowos-0.7.0/meowos-0.7.0.img,format=raw,if=ide -boot c
+qemu-system-i386 -m 64M -drive file=dist/meowos-0.8.0/meowos-0.8.0.img,format=raw,if=ide -boot c
 ```
 
 `make run` 默认用串口控制台，所以中文能正常显示喵：
@@ -197,9 +197,9 @@ for cat in cats meow
 
 ---
 
-## 在 MeowOS 里看 B 站喵（0.7 MeowVideo）
+## 在 MeowOS 里看 B 站喵（0.8 MeowVideo）
 
-0.7 加了 **640×480×32 帧缓冲控制台 + MWV1 视频播放器**，已经能真的播放一段 B 站视频喵。宿主机负责 B 站下载/解码，MeowOS 负责显示喵：
+0.8 加了 **640×480×32 帧缓冲控制台 + MWV1 视频播放器**，已经能真的播放一段 B 站视频喵。宿主机负责 B 站下载/解码，MeowOS 负责显示喵：
 
 ```bash
 # 宿主机：需要 yt-dlp + ffmpeg + python3
@@ -226,9 +226,9 @@ meow> play
 
 ---
 
-## 联网看 B 站喵（0.7 BiliBridge）
+## 联网看 B 站喵（0.8 BiliBridge）
 
-0.7 加了 RTL8139 + ARP/IPv4/UDP，视频可以走网络而不是 `fw_cfg` 喵。
+0.8 加了 RTL8139 + ARP/IPv4/UDP，视频可以走网络而不是 `fw_cfg` 喵。
 
 终端 A 先跑宿主机桥喵：
 
@@ -269,9 +269,41 @@ meow> netplay
 
 ---
 
-## 声音喵（0.7 SB16）
+## 持久化喵（0.8 MeowFS）
 
-0.7 给 `play` 加了 **SB16 8-bit mono PCM + A/V 同步**喵。
+0.8 加了 **ATA PIO + MeowFS**，文件可以跨重启保留喵。
+
+数据盘是 primary slave，8 MiB 原始镜像喵：
+
+```bash
+make data        # 生成 build/meowdata.img
+make run         # 自动挂上数据盘
+```
+
+MeowFS 布局喵：
+
+```text
+LBA 0        superblock: magic/version/next_sector
+LBA 1..4     32 个文件表项
+LBA 8..      文件数据（当前最多 4 KiB/文件）
+```
+
+行为喵：
+
+- 开机把磁盘文件加载进 RAMFS；
+- `write()`/`edit`/`cp` 写文件时同步到磁盘；
+- `rm` 同步删除表项；
+- 数据盘不存在时退回纯 RAMFS，不影响启动喵。
+
+实测喵：第一轮 `edit persist.txt` 写入，`shutdown` 后重新启动，`ls` 仍能看到 `persist.txt (22 bytes)`，`cat` 输出 `hello persistent meow`喵。
+
+限制喵：单文件 4 KiB、32 个表项、删除不回收扇区、没有目录喵。
+
+---
+
+## 声音喵（0.8 SB16）
+
+0.8 给 `play` 加了 **SB16 8-bit mono PCM + A/V 同步**喵。
 
 MWV2 格式在视频帧前面放一段 PCM 喵：
 
@@ -311,11 +343,11 @@ make run-video VIDEO=/tmp/bili-audio.mwv \
 
 ---
 
-## 性能喵（0.7 release）
+## 性能喵（0.8 release）
 
-0.7 把函数调用的堆分配改成了 **32 层静态帧池**，并默认用 `-O3 -march=i686 -fomit-frame-pointer` 编译喵。宿主侧墙钟基准（QEMU 10.2 + KVM，i7-6700，5 次中位数）喵：
+0.8 把函数调用的堆分配改成了 **32 层静态帧池**，并默认用 `-O3 -march=i686 -fomit-frame-pointer` 编译喵。宿主侧墙钟基准（QEMU 10.2 + KVM，i7-6700，5 次中位数）喵：
 
-| 项目 | 0.1 | 0.7 |
+| 项目 | 0.1 | 0.8 |
 | --- | --- | --- |
 | 开机到提示符 | ~160 ms | **~220 ms**（自写引导器读盘；`-kernel` 直启约 150 ms） |
 | `fib(25)`（约 24.3 万次递归调用） | ~486 ms | **~110–115 ms** |
@@ -391,7 +423,7 @@ kernel/kmain.c
 
 - 内核不链接 libc、不链接 libgcc、不链接任何第三方运行时；
 - 没有动态库、没有 Python、没有包管理器依赖；
-- 引导链也是自己的：**MeowBoot MBR + stage2**，不依赖 GRUB 喵；`meowos-0.7.0.elf` 也可以直接交给 QEMU `-kernel` 或任意 Multiboot 加载器喵。
+- 引导链也是自己的：**MeowBoot MBR + stage2**，不依赖 GRUB 喵；`meowos-0.8.0.elf` 也可以直接交给 QEMU `-kernel` 或任意 Multiboot 加载器喵。
 
 **构建时需要**：
 
@@ -409,7 +441,7 @@ kernel/kmain.c
 - 也可以 `edit` 手写程序，或 `write()`/`写文件()` 生成程序；
 - 包和文件都是 live 的，重启会忘喵。
 
-0.7 已经把 GRUB 从发行链里去掉了；0.7 的候选工作是声音、网络/原生 B 站、持久化磁盘 FS/installer、字节码 VM 和用户态喵。
+0.8 已经把 GRUB 从发行链里去掉了；0.8 的候选工作是声音、网络/原生 B 站、持久化磁盘 FS/installer、字节码 VM 和用户态喵。
 
 ---
 
