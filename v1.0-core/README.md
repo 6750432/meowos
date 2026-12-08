@@ -196,6 +196,21 @@ boot2: ATA VFS7...  / VFS7 OK
 
 不是完整 MeowFS2，只是单文件单扇区持久化喵。
 
+## M8a：CPU RLE 软解（文本管线，已完成）
+
+- 用户态 RLE 解码器；
+- 16×8 字符帧；
+- 输出到串口，不碰 GPU；
+- 后续替换为 VGA framebuffer / JPEG / H.264。
+
+串口：
+
+```text
+RLE VIDEO 16x8
+#  #  #  #  #  #  #  #
+...
+```
+
 ## 还没做
 
 - 多进程调度；

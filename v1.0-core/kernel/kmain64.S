@@ -938,7 +938,7 @@ exec_end:
 .equ exec_len, exec_end - exec_code
 
 
-msg_m1: .asciz "MeowOS v1.0 x86_64 M7: ATA persistence\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M8a: CPU RLE decode\n"
 msg_ata: .asciz "ATA "
 msg_nodisk: .asciz "NODEV\n"
 msg_pmm: .asciz "PMM "
