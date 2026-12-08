@@ -493,7 +493,6 @@ bar_full_bit:
     jnz bar_full_bit
     decl %ecx
     jnz bar_full_byte
-    addq $320-40, %rdi
     decl %r9d
     jnz bar_full_row
     jmp bar_frame_done
