@@ -7,6 +7,7 @@
 
 kmain64:
     cli
+    cld
     call serial_init
     lea msg_m1(%rip), %rsi
     call serial_puts
@@ -22,6 +23,7 @@ kmain64:
     call serial_putc
 
     /* zero IDT (4096 bytes) */
+    cld
     lea idt(%rip), %rdi
     xorl %eax, %eax
     movl $512, %ecx
@@ -46,6 +48,20 @@ kmain64:
     incq %rdx
     cmpq $48, %rdx
     jb 1b
+
+    /* int 0x80 gate: DPL=3, 64-bit interrupt gate */
+    lea idt(%rip), %rdi
+    addq $0x800, %rdi
+    lea syscall_entry(%rip), %rax
+    movw %ax, 0(%rdi)
+    movw $0x08, 2(%rdi)
+    movb $0, 4(%rdi)
+    movb $0xEE, 5(%rdi)
+    shrq $16, %rax
+    movw %ax, 6(%rdi)
+    shrq $16, %rax
+    movl %eax, 8(%rdi)
+    movl $0, 12(%rdi)
 
     lea idt(%rip), %rax
     lea idt_desc(%rip), %rdi
@@ -104,6 +120,7 @@ kmain64:
 /* ---------------- GDT / TSS ---------------- */
 setup_gdt:
     /* zero 104-byte TSS */
+    cld
     lea tss(%rip), %rdi
     xorl %eax, %eax
     movl $13, %ecx
@@ -344,7 +361,7 @@ user_code:
 user_end:
 .equ user_len, user_end - user_code
 
-msg_m1: .asciz "MeowOS v1.0 x86_64 M1b: GDT/TSS/higher-half alias\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M2: ring3 + int 0x80\n"
 msg_pmm: .asciz "PMM "
 msg_exc: .asciz "EXC "
 
