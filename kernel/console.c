@@ -1,14 +1,7 @@
 #include "console.h"
 #include "kstring.h"
 #include "types.h"
-
-#define VGA_WIDTH 80
-#define VGA_HEIGHT 25
-#define VGA_MEMORY ((volatile u16 *)0xB8000)
-
-static u32 cursor_row;
-static u32 cursor_col;
-static u8 current_color = COLOR_GREEN;
+#include "video.h"
 
 /* ------------------------------------------------------------ 串口喵 */
 
@@ -64,106 +57,70 @@ int serial_read(void) {
     return -1;
 }
 
-/* ------------------------------------------------------------ VGA 喵 */
+/* ------------------------------------------------------------ 帧缓冲控制台喵 */
 
-/* 二次元柔和配色：深蓝夜空、樱花粉、薄荷绿、天空蓝、薰衣草紫喵。
- * VGA DAC 是 6 位分量（0..63），不是 8 位喵。 */
-static const u8 anime_palette[16][3] = {
-    { 8, 10, 22},   /* 0  deep navy       */
-    {27, 32, 54},   /* 1  periwinkle      */
-    {32, 56, 44},   /* 2  mint            */
-    {32, 54, 63},   /* 3  sky             */
-    {63, 31, 42},   /* 4  sakura          */
-    {50, 38, 63},   /* 5  lavender        */
-    {63, 46, 31},   /* 6  peach           */
-    {61, 57, 53},   /* 7  cream           */
-    {27, 27, 38},   /* 8  muted purple    */
-    {42, 46, 63},   /* 9  bright periwinkle */
-    {42, 63, 52},   /* 10 bright mint     */
-    {42, 58, 63},   /* 11 bright sky      */
-    {63, 42, 50},   /* 12 bright sakura   */
-    {56, 45, 63},   /* 13 bright lavender */
-    {63, 58, 42},   /* 14 pastel yellow   */
-    {63, 61, 63}    /* 15 near white      */
-};
+#define FONT_ADDR ((const u8 *)0x4000)
 
-static void vga_set_anime_palette(void) {
-    u32 i;
-    (void)inb(0x3DA);
-    /* QEMU/真实 VGA 的 DAC 组合在 256 项回绕时最稳，干脆填满整张表喵。 */
-    for (i = 0; i < 256; i++) {
-        const u8 *c = anime_palette[i & 15];
-        outb(0x3C8, (u8)i);
-        outb(0x3C9, c[0]);
-        outb(0x3C9, c[1]);
-        outb(0x3C9, c[2]);
+static u32 *fb;
+static u32 fb_width;
+static u32 fb_height;
+static u32 fb_pitch;
+static u32 cursor_row;
+static u32 cursor_col;
+static u32 current_color = COLOR_GREEN;
+
+static void fb_clear_cell(u32 row, u32 col) {
+    u32 x, y;
+    u32 *p;
+    if (fb == NULL) return;
+    p = fb + row * 16 * (fb_pitch / 4) + col * 8;
+    for (y = 0; y < 16; y++) {
+        for (x = 0; x < 8; x++) p[x] = COLOR_BLACK;
+        p += fb_pitch / 4;
     }
 }
 
-static void vga_move_cursor(void) {
-    u16 pos = (u16)(cursor_row * VGA_WIDTH + cursor_col);
-    outb(0x3D4, 0x0F);
-    outb(0x3D5, (u8)(pos & 0xFF));
-    outb(0x3D4, 0x0E);
-    outb(0x3D5, (u8)((pos >> 8) & 0xFF));
-}
-
-static void vga_scroll(void) {
-    u32 i;
-    for (i = 0; i < (VGA_WIDTH * (VGA_HEIGHT - 1)); i++) {
-        VGA_MEMORY[i] = VGA_MEMORY[i + VGA_WIDTH];
-    }
-    for (i = 0; i < VGA_WIDTH; i++) {
-        VGA_MEMORY[(VGA_HEIGHT - 1) * VGA_WIDTH + i] =
-            (u16)' ' | ((u16)current_color << 8);
+static void fb_draw_char(u32 row, u32 col, u8 ch) {
+    const u8 *glyph;
+    u32 x, y;
+    u32 *p;
+    if (fb == NULL) return;
+    glyph = FONT_ADDR + (u32)ch * 16;
+    p = fb + row * 16 * (fb_pitch / 4) + col * 8;
+    for (y = 0; y < 16; y++) {
+        u8 bits = glyph[y];
+        for (x = 0; x < 8; x++) {
+            p[x] = (bits & (0x80u >> x)) ? current_color : COLOR_BLACK;
+        }
+        p += fb_pitch / 4;
     }
 }
 
-static void vga_putc(char c) {
-    u16 attr = (u16)current_color << 8;
-
-    if (c == '\n') {
-        cursor_col = 0;
-        cursor_row++;
-    } else if (c == '\r') {
-        cursor_col = 0;
-    } else if (c == '\b') {
-        if (cursor_col > 0) {
-            cursor_col--;
-        } else if (cursor_row > 0) {
-            cursor_row--;
-            cursor_col = VGA_WIDTH - 1;
-        }
-        VGA_MEMORY[cursor_row * VGA_WIDTH + cursor_col] = (u16)' ' | attr;
-    } else if (c == '\t') {
-        u32 i;
-        for (i = 0; i < 4; i++) {
-            vga_putc(' ');
-        }
-        return;
-    } else if ((u8)c >= 32 && (u8)c < 127) {
-        VGA_MEMORY[cursor_row * VGA_WIDTH + cursor_col] = (u16)(u8)c | attr;
-        cursor_col++;
-        if (cursor_col >= VGA_WIDTH) {
-            cursor_col = 0;
-            cursor_row++;
-        }
-    } else {
-        /* 中文等 UTF-8 字节在 VGA 字体里没有，安静地只走串口喵。 */
-        return;
+static void fb_scroll(void) {
+    u8 *base;
+    u32 y;
+    if (fb == NULL) return;
+    base = (u8 *)fb;
+    kmemmove(base, base + 16 * fb_pitch, (fb_height - 16) * fb_pitch);
+    for (y = fb_height - 16; y < fb_height; y++) {
+        u32 *row = (u32 *)(base + y * fb_pitch);
+        u32 x;
+        for (x = 0; x < fb_width; x++) row[x] = COLOR_BLACK;
     }
-
-    if (cursor_row >= VGA_HEIGHT) {
-        vga_scroll();
-        cursor_row = VGA_HEIGHT - 1;
-    }
-    vga_move_cursor();
+    cursor_row = (fb_height / 16) - 1;
 }
 
 void console_init(void) {
     serial_init();
-    vga_set_anime_palette();
     serial_length = 0;
+    if (!video_init()) {
+        fb = NULL;
+        return;
+    }
+    fb = (u32 *)video_framebuffer();
+    fb_width = video_width();
+    fb_height = video_height();
+    fb_pitch = video_pitch();
     cursor_row = 0;
     cursor_col = 0;
     current_color = COLOR_GREEN;
@@ -171,22 +128,53 @@ void console_init(void) {
 }
 
 void console_clear(void) {
-    u32 i;
-    for (i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++) {
-        VGA_MEMORY[i] = (u16)' ' | ((u16)current_color << 8);
+    u32 y, x;
+    if (fb == NULL) return;
+    for (y = 0; y < fb_height; y++) {
+        u32 *row = (u32 *)((u8 *)fb + y * fb_pitch);
+        for (x = 0; x < fb_width; x++) row[x] = COLOR_BLACK;
     }
     cursor_row = 0;
     cursor_col = 0;
-    vga_move_cursor();
 }
 
-void console_set_color(u8 color) {
+void console_set_color(u32 color) {
     current_color = color;
 }
 
 void console_putc(char c) {
     serial_queue(c);
-    vga_putc(c);
+    if (fb == NULL) return;
+
+    if (c == '\n') {
+        cursor_col = 0;
+        cursor_row++;
+    } else if (c == '\r') {
+        cursor_col = 0;
+    } else if (c == '\b') {
+        if (cursor_col > 0) cursor_col--;
+        else if (cursor_row > 0) {
+            cursor_row--;
+            cursor_col = 80 - 1;
+        }
+        fb_clear_cell(cursor_row, cursor_col);
+    } else if (c == '\t') {
+        u32 i;
+        for (i = 0; i < 4; i++) console_putc(' ');
+        return;
+    } else if ((u8)c >= 32 && (u8)c < 127) {
+        fb_clear_cell(cursor_row, cursor_col);
+        fb_draw_char(cursor_row, cursor_col, (u8)c);
+        cursor_col++;
+        if (cursor_col >= 80) {
+            cursor_col = 0;
+            cursor_row++;
+        }
+    } else {
+        return;
+    }
+
+    if (cursor_row >= fb_height / 16) fb_scroll();
 }
 
 void console_flush(void) {
@@ -194,9 +182,7 @@ void console_flush(void) {
 }
 
 void console_write(const char *s) {
-    while (s != NULL && *s != '\0') {
-        console_putc(*s++);
-    }
+    while (s != NULL && *s != '\0') console_putc(*s++);
     console_flush();
 }
 

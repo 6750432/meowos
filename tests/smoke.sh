@@ -70,7 +70,7 @@ check() {
     fi
 }
 
-check "MeowOS 0.3"
+check "MeowOS 0.4"
 check "[ok] MeowLang engine loaded"
 check "MeowOS commands"
 check "fib.meow"

@@ -50,6 +50,24 @@ read_loop:
     xorw %ax, %ax
     movw %ax, %ds
     movw %ax, %es
+
+    /* 复制 BIOS 8x16 字体到 0x4000，供 VBE 视频后恢复文本喵 */
+    movw $0x1130, %ax
+    movb $0x06, %bh
+    int $0x10
+    pushw %es
+    popw %ds
+    movw %bp, %si
+    xorw %ax, %ax
+    movw %ax, %es
+    movw $0x4000, %di
+    movw $4096, %cx
+    cld
+    rep movsb
+    xorw %ax, %ax
+    movw %ax, %ds
+    movw %ax, %es
+
     /* 开 A20 */
     inb $0x92, %al
     orb $0x02, %al

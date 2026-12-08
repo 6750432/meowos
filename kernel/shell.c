@@ -6,6 +6,7 @@
 #include "kstring.h"
 #include "lang.h"
 #include "pkg.h"
+#include "video.h"
 #include "timer.h"
 #include "types.h"
 
@@ -60,6 +61,8 @@ static void cmd_help(void) {
     console_write("  grep PAT FILE          search text\n");
     console_write("  echo TEXT, df          print text / ramfs usage\n");
     console_write("  pkg [list|install|remove]  optional MeowLang packages\n");
+    console_write("  video, 视频测试        VBE 640x480 test\n");
+    console_write("  play, 看视频           play fw_cfg MWV1 stream\n");
     console_write("  clear, 清屏            clear the screen\n");
     console_write("  uptime, 时间           show ticks\n");
     console_write("  mem, 内存              heap usage\n");
@@ -73,7 +76,7 @@ static void cmd_help(void) {
 
 static void cmd_about(void) {
     console_set_color(COLOR_CYAN);
-    console_write("MeowOS 0.3 / 喵OS 0.3\n");
+    console_write("MeowOS 0.4 / 喵OS 0.4\n");
     console_set_color(COLOR_GREEN);
     console_write("  A tiny 32-bit x86 operating system written in freestanding C.\n");
     console_write("  一个用纯 C 写的 32 位小操作系统，壳子是喵言喵语喵。\n");
@@ -515,6 +518,12 @@ static void execute_line(char *line) {
         handled = 1;
     } else if (kstrcmp(command, "pkg") == 0 || kstrcmp(command, "包") == 0) {
         pkg_command(args);
+        handled = 1;
+    } else if (kstrcmp(command, "video") == 0 || kstrcmp(command, "视频测试") == 0) {
+        video_test();
+        handled = 1;
+    } else if (kstrcmp(command, "play") == 0 || kstrcmp(command, "看视频") == 0) {
+        video_play_fw_cfg();
         handled = 1;
     } else if (kstrcmp(command, "edit") == 0 || kstrcmp(command, "写") == 0) {
         cmd_edit(args);

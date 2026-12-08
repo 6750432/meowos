@@ -174,7 +174,7 @@ void fs_init(void) {
                  "记住 鱼 是 3 喵\n"
                  "说 \"我有{鱼}条鱼喵\" 喵\n");
     fs_write_str("readme.txt",
-                 "MeowOS 0.3 - a minimal live distribution\n"
+                 "MeowOS 0.4 - a minimal live distribution\n"
                  "A tiny pure-C operating system with a MeowLang shell.\n"
                  "Try: ls, cat hello.meow, run fib.meow, pkg, help\n"
                  "Tools: cp, mv, wc, head, grep, echo, df\n"

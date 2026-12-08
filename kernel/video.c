@@ -1,0 +1,208 @@
+#include "video.h"
+#include "console.h"
+#include "keyboard.h"
+#include "fwcfg.h"
+#include "heap.h"
+#include "timer.h"
+#include "types.h"
+
+#define VBE_INDEX 0x1CE
+#define VBE_DATA  0x1CF
+
+#define VBE_ID       0
+#define VBE_XRES     1
+#define VBE_YRES     2
+#define VBE_BPP      3
+#define VBE_ENABLE   4
+#define VBE_VIRT_W   6
+#define VBE_VIRT_H   7
+
+#define VBE_DISABLED 0x00
+#define VBE_ENABLED  0x01
+#define VBE_LFB      0x40
+
+static u32 fb_addr;
+static u32 fb_w;
+static u32 fb_h;
+
+static void vbe_write(u16 index, u16 value) {
+    outw(VBE_INDEX, index);
+    outw(VBE_DATA, value);
+}
+
+static u16 vbe_read(u16 index) {
+    outw(VBE_INDEX, index);
+    return inw(VBE_DATA);
+}
+
+static u32 pci_read(u8 bus, u8 slot, u8 func, u8 off) {
+    outl(0xCF8, 0x80000000u | ((u32)bus << 16) | ((u32)slot << 11) |
+               ((u32)func << 8) | (off & 0xFC));
+    return inl(0xCFC);
+}
+
+static u32 find_vga_lfb(void) {
+    u8 slot;
+    for (slot = 0; slot < 32; slot++) {
+        u32 id = pci_read(0, slot, 0, 0);
+        if (id == 0xFFFFFFFFu) continue;
+        if ((id & 0xFFFFu) == 0x1234u && ((id >> 16) == 0x1111u)) {
+            u32 bar = pci_read(0, slot, 0, 0x10) & 0xFFFFFFF0u;
+            if (bar != 0) return bar;
+        }
+    }
+    return 0;
+}
+
+int video_init(void) {
+    u16 id;
+
+    fb_addr = find_vga_lfb();
+    if (fb_addr == 0) {
+        console_write("video: QEMU stdvga not found\n");
+        return 0;
+    }
+    id = vbe_read(VBE_ID);
+    if ((id & 0xFF00u) != 0xB000u) {
+        console_printf("video: no Bochs VBE (id=%x)\n", id);
+        return 0;
+    }
+
+    vbe_write(VBE_ENABLE, VBE_DISABLED);
+    vbe_write(VBE_XRES, 640);
+    vbe_write(VBE_YRES, 480);
+    vbe_write(VBE_BPP, 32);
+    vbe_write(VBE_VIRT_W, 640);
+    vbe_write(VBE_VIRT_H, 480);
+    vbe_write(VBE_ENABLE, VBE_ENABLED | VBE_LFB);
+
+    if (vbe_read(VBE_XRES) != 640 || vbe_read(VBE_YRES) != 480 ||
+        vbe_read(VBE_BPP) != 32) {
+        console_write("video: mode set failed\n");
+        vbe_write(VBE_ENABLE, VBE_DISABLED);
+        return 0;
+    }
+    fb_w = 640;
+    fb_h = 480;
+    return 1;
+}
+
+u32 video_framebuffer(void) { return fb_addr; }
+u32 video_width(void) { return fb_w; }
+u32 video_height(void) { return fb_h; }
+u32 video_pitch(void) { return fb_w * 4; }
+
+static void video_pattern(void) {
+    volatile u32 *fb = (volatile u32 *)fb_addr;
+    u32 x, y;
+    for (y = 0; y < fb_h; y++) {
+        for (x = 0; x < fb_w; x++) {
+            u32 r = (x * 255u) / fb_w;
+            u32 g = (y * 255u) / fb_h;
+            u32 b = ((x + y) * 255u) / (fb_w + fb_h);
+            fb[y * fb_w + x] = (r << 16) | (g << 8) | b;
+        }
+    }
+}
+
+void video_test(void) {
+    console_write("video: entering 640x480x32, press any key to return\n");
+    if (!video_init()) return;
+    video_pattern();
+    while (keyboard_getchar() < 0) {
+        hlt();
+    }
+    console_clear();
+    console_write("video: back to shell\n");
+}
+
+static u16 le16(const u8 *p) {
+    return (u16)((u16)p[0] | ((u16)p[1] << 8));
+}
+
+static u32 le32(const u8 *p) {
+    return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
+}
+
+static void clear_screen(void) {
+    volatile u32 *p = (volatile u32 *)fb_addr;
+    u32 i;
+    for (i = 0; i < fb_w * fb_h; i++) p[i] = 0x000000;
+}
+
+static void draw_rgb332(const u8 *src, u32 w, u32 h, u32 y0) {
+    volatile u32 *fb = (volatile u32 *)fb_addr;
+    u32 x, y;
+    for (y = 0; y < h * 2; y++) {
+        u32 sy = y / 2;
+        volatile u32 *row = fb + (y0 + y) * fb_w;
+        for (x = 0; x < w * 2; x++) {
+            u8 c = src[sy * w + x / 2];
+            u32 r = (c >> 5) & 7;
+            u32 g = (c >> 2) & 7;
+            u32 b = c & 3;
+            row[x] = ((r * 255 / 7) << 16) | ((g * 255 / 7) << 8) | (b * 255 / 3);
+        }
+    }
+}
+
+int video_play_fw_cfg(void) {
+    u8 hdr[20];
+    u16 key;
+    u32 size;
+    u32 width, height, frames, frame_size, fps;
+    u8 *frame;
+    u32 i, start;
+
+    if (!video_init()) return 0;
+    fb_addr = video_framebuffer();
+    fb_w = video_width();
+    fb_h = video_height();
+
+    if (!fw_cfg_find("opt/meow/video", &key, &size)) {
+        console_clear();
+        console_write("play: no fw_cfg video; pass -fw_cfg name=opt/meow/video,file=...\n");
+        return 0;
+    }
+    for (i = 0; i < sizeof(hdr); i++) hdr[i] = fw_cfg_read8();
+    if (hdr[0] != 'M' || hdr[1] != 'W' || hdr[2] != 'V' || hdr[3] != '1') {
+        console_write("play: bad MWV1 magic\n");
+        return 0;
+    }
+    width = le16(hdr + 4);
+    height = le16(hdr + 6);
+    fps = hdr[8];
+    frame_size = le32(hdr + 12);
+    frames = le32(hdr + 16);
+    if (hdr[9] != 0 || width == 0 || height == 0 || width > 320 || height > 200 ||
+        frame_size != width * height || fps < 1 || fps > 60 || frames == 0) {
+        console_write("play: bad MWV1 header\n");
+        return 0;
+    }
+    frame = (u8 *)kmalloc(frame_size);
+    if (frame == NULL) {
+        console_write("play: out of memory\n");
+        return 0;
+    }
+
+    clear_screen();
+    start = timer_ticks();
+    for (i = 0; i < frames; i++) {
+        u32 target;
+        fw_cfg_read_block(frame, frame_size);
+        draw_rgb332(frame, width, height, (fb_h - height * 2) / 2);
+        target = start + ((i + 1) * 100u) / fps;
+        while (timer_ticks() < target) {
+            int c = keyboard_getchar();
+            if (c == 27) { i = frames; break; }
+            if (c == ' ') {
+                while (keyboard_getchar() < 0) hlt();
+            }
+            hlt();
+        }
+    }
+    kfree(frame);
+    console_clear();
+    console_printf("play: done (%u frames, %ux%u @ %u fps)\n", frames, width, height, fps);
+    return 1;
+}

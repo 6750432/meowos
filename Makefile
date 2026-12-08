@@ -3,29 +3,31 @@ LD      := ld
 QEMU    ?= qemu-system-i386
 NM      := nm
 BUILD   := build
-VERSION := 0.3.0
+VERSION := 0.4.0
 DISTDIR := dist/meowos-$(VERSION)
 
 OPT     ?= -O3 -march=i686 -mtune=generic -fomit-frame-pointer
 CFLAGS  := -m32 -std=gnu11 -ffreestanding -fno-pic -fno-pie \
            -fno-stack-protector -fno-builtin -fno-asynchronous-unwind-tables \
            -fno-unwind-tables -mno-sse -mno-mmx -mno-80387 $(OPT) \
-           -Wall -Wextra -Iinclude
+           -MMD -MP -Wall -Wextra -Iinclude
 LDFLAGS := -m elf_i386 -T linker.ld -nostdlib
 
 SRCS_C := kernel/kmain.c kernel/console.c kernel/kstring.c kernel/heap.c \
           kernel/gdt.c kernel/idt.c kernel/pic.c kernel/isr.c \
           kernel/timer.c kernel/keyboard.c kernel/input.c kernel/fs.c \
-          kernel/shell.c kernel/pkg.c lang/value.c lang/lexer.c lang/parser.c lang/interp.c
+          kernel/shell.c kernel/pkg.c kernel/video.c kernel/fwcfg.c lang/value.c lang/lexer.c lang/parser.c lang/interp.c
 SRCS_S := boot/boot.S boot/isr.S
 
 OBJS := $(patsubst %.c,$(BUILD)/%.o,$(SRCS_C)) \
         $(patsubst %.S,$(BUILD)/%.o,$(SRCS_S))
+DEPS := $(patsubst %.c,$(BUILD)/%.d,$(SRCS_C))
 
 QEMUFLAGS ?= -m 64M -display none -serial stdio -monitor none -no-reboot
+VIDEO ?= /tmp/meow.mwv
 QEMU_EXTRA ?=
 
-.PHONY: all run run-kernel run-img img iso clean test check bench release debug dist
+.PHONY: all run run-kernel run-video run-img img iso clean test check bench release debug dist
 
 all: $(BUILD)/meowos.elf
 
@@ -46,6 +48,10 @@ run: $(BUILD)/meowos.img
 
 run-kernel: $(BUILD)/meowos.elf
 	$(QEMU) $(QEMUFLAGS) $(QEMU_EXTRA) -kernel $<
+
+run-video: $(BUILD)/meowos.img
+	$(QEMU) $(QEMUFLAGS) $(QEMU_EXTRA) -drive file=$<,format=raw,if=ide -boot c \
+		-fw_cfg name=opt/meow/video,file=$(VIDEO)
 
 img: $(BUILD)/meowos.img
 
@@ -92,7 +98,7 @@ iso: $(BUILD)/meowos.elf
 	@command -v mformat >/dev/null 2>&1 || { echo "need mtools (mformat)"; exit 1; }
 	@mkdir -p $(BUILD)/iso/boot/grub
 	cp $(BUILD)/meowos.elf $(BUILD)/iso/boot/meowos.elf
-	printf 'set timeout=3\nset default=0\nmenuentry "MeowOS 0.3 (live)" {\n  multiboot /boot/meowos.elf\n  boot\n}\nmenuentry "Reboot" {\n  reboot\n}\n' \
+	printf 'set timeout=3\nset default=0\nmenuentry "MeowOS 0.4 (live)" {\n  multiboot /boot/meowos.elf\n  boot\n}\nmenuentry "Reboot" {\n  reboot\n}\n' \
 		> $(BUILD)/iso/boot/grub/grub.cfg
 	grub-mkrescue -o $(BUILD)/meowos.iso $(BUILD)/iso
 	@echo "built $(BUILD)/meowos.iso"

@@ -1,14 +1,14 @@
-# 喵OS / MeowOS 0.3
+# 喵OS / MeowOS 0.4
 
 ```text
-  /\_/\   MeowOS 0.3
+  /\_/\   MeowOS 0.4
  ( o.o )  a tiny pure-C operating system
   > ^ <   with a MeowLang shell
 ```
 
 > 一台用纯 C 写的、壳子是喵言喵语的最小 live 发行版喵。
 
-喵OS 0.3 是一个**完整的最小 live 发行版**喵：32 位 x86、自写 MeowBoot（BIOS 引导）启动、VGA/串口控制台、GDT/IDT/PIC/PIT、PS/2 键盘、8 MiB 堆、RAM 文件系统、shell、编辑器、基础文件工具、可选喵包，以及用 C 重写的喵言喵语解释器喵。
+喵OS 0.4 是一个**完整的最小 live 发行版**喵：32 位 x86、自写 MeowBoot（BIOS 引导）启动、VBE 帧缓冲/串口控制台、GDT/IDT/PIC/PIT、PS/2 键盘、8 MiB 堆、RAM 文件系统、shell、编辑器、基础文件工具、可选喵包，以及用 C 重写的喵言喵语解释器喵。
 
 界面是二次元柔和配色喵：夜空蓝背景、薄荷绿正文、天空蓝标题、樱花粉/薰衣草紫提示喵。
 
@@ -30,16 +30,16 @@ make dist           # 生成可分发 ISO + ELF + 源码包 + SHA256SUMS
 `make dist` 会产出：
 
 ```text
-dist/meowos-0.3.0/meowos-0.3.0.img
-dist/meowos-0.3.0/meowos-0.3.0.elf
-dist/meowos-0.3.0/SHA256SUMS
-dist/meowos-0.3.0-src.tar.gz
+dist/meowos-0.4.0/meowos-0.4.0.img
+dist/meowos-0.4.0/meowos-0.4.0.elf
+dist/meowos-0.4.0/SHA256SUMS
+dist/meowos-0.4.0-src.tar.gz
 ```
 
 也可以直接把发行镜像喂给 QEMU 喵：
 
 ```bash
-qemu-system-i386 -m 64M -drive file=dist/meowos-0.3.0/meowos-0.3.0.img,format=raw,if=ide -boot c
+qemu-system-i386 -m 64M -drive file=dist/meowos-0.4.0/meowos-0.4.0.img,format=raw,if=ide -boot c
 ```
 
 `make run` 默认用串口控制台，所以中文能正常显示喵：
@@ -197,11 +197,40 @@ for cat in cats meow
 
 ---
 
-## 性能喵（0.3 release）
+## 在 MeowOS 里看 B 站喵（0.4 MeowVideo）
 
-0.3 把函数调用的堆分配改成了 **32 层静态帧池**，并默认用 `-O3 -march=i686 -fomit-frame-pointer` 编译喵。宿主侧墙钟基准（QEMU 10.2 + KVM，i7-6700，5 次中位数）喵：
+0.4 加了 **640×480×32 帧缓冲控制台 + MWV1 视频播放器**，已经能真的播放一段 B 站视频喵。宿主机负责 B 站下载/解码，MeowOS 负责显示喵：
 
-| 项目 | 0.1 | 0.3 |
+```bash
+# 宿主机：需要 yt-dlp + ffmpeg + python3
+tools/bili2mwv.sh 'https://www.bilibili.com/video/BV...' 10 /tmp/meow.mwv
+
+# 启动带视频的 MeowOS
+make run-video VIDEO=/tmp/meow.mwv
+```
+
+进系统后喵：
+
+```text
+meow> play
+```
+
+播放格式喵：
+
+- 320×180、30fps、RGB332；
+- 2× 最近邻放大到 640×360，上下黑边；
+- PIT 节拍同步，空格暂停，Esc 退出；
+- 目前**没有声音**，也还不是独立 B 站客户端喵。
+
+`play` 通过 QEMU `fw_cfg` 读取 `/tmp/meow.mwv`，不经过 guest 网络喵。B 站下载/解码在宿主机完成，所以这是“MeowOS 当播放器/显示器”的第一阶段喵。
+
+---
+
+## 性能喵（0.4 release）
+
+0.4 把函数调用的堆分配改成了 **32 层静态帧池**，并默认用 `-O3 -march=i686 -fomit-frame-pointer` 编译喵。宿主侧墙钟基准（QEMU 10.2 + KVM，i7-6700，5 次中位数）喵：
+
+| 项目 | 0.1 | 0.4 |
 | --- | --- | --- |
 | 开机到提示符 | ~160 ms | **~220 ms**（自写引导器读盘；`-kernel` 直启约 150 ms） |
 | `fib(25)`（约 24.3 万次递归调用） | ~486 ms | **~110–115 ms** |
@@ -235,7 +264,7 @@ boot/boot.S  ── 清 BSS、设栈、gdt_flush
         │
         ▼
 kernel/kmain.c
-  ├── console.c    VGA 文本 + COM1 串口
+  ├── console.c    VBE 帧缓冲 + COM1 串口
   ├── gdt/idt/pic  中断骨架
   ├── timer.c      PIT 100 Hz
   ├── keyboard.c   PS/2 键盘
@@ -277,7 +306,7 @@ kernel/kmain.c
 
 - 内核不链接 libc、不链接 libgcc、不链接任何第三方运行时；
 - 没有动态库、没有 Python、没有包管理器依赖；
-- 引导链也是自己的：**MeowBoot MBR + stage2**，不依赖 GRUB 喵；`meowos-0.3.0.elf` 也可以直接交给 QEMU `-kernel` 或任意 Multiboot 加载器喵。
+- 引导链也是自己的：**MeowBoot MBR + stage2**，不依赖 GRUB 喵；`meowos-0.4.0.elf` 也可以直接交给 QEMU `-kernel` 或任意 Multiboot 加载器喵。
 
 **构建时需要**：
 
@@ -295,7 +324,7 @@ kernel/kmain.c
 - 也可以 `edit` 手写程序，或 `write()`/`写文件()` 生成程序；
 - 包和文件都是 live 的，重启会忘喵。
 
-0.3 已经把 GRUB 从发行链里去掉了；0.4 的候选工作是持久化磁盘 FS/installer、字节码 VM 和用户态喵。
+0.4 已经把 GRUB 从发行链里去掉了；0.5 的候选工作是声音、网络/原生 B 站、持久化磁盘 FS/installer、字节码 VM 和用户态喵。
 
 ---
 
@@ -321,7 +350,7 @@ make test
 - 单核、单任务、ring 0，没有用户态、分页、进程调度喵；
 - RAM 文件系统和 `pkg` 安装的包掉电就忘喵；
 - 没有磁盘、网络、声卡、图形模式喵；
-- VGA 文本模式只有 ASCII 字形，中文请用串口控制台（`make run` 默认就是串口）喵；
+- 帧缓冲控制台只有 8×16 ASCII 字形，中文请用串口控制台喵；
 - 语言是整数子集，32 位整数溢出会回绕；长循环不能 Ctrl-C 中断喵；
 - 这是爱好操作系统，不是安全边界，建议在 QEMU 里玩喵。
 
