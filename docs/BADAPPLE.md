@@ -80,7 +80,7 @@ tools/badapple2barle.py
 - 内核 ATA LBA0 读取 64 KiB；
 - `bar_play` 脏 tile 解码到 VGA；
 - QEMU 串口已进入 `BAR1 dirty player`；
-- 合成画面还有横条纹伪影，未跑全曲、未上音频。
+- 合成方块已在 QEMU 中显示（仍有少量旧帧竖条，未跑全曲、未上音频）。
 
 ## 验收
 

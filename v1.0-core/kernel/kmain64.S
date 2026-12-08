@@ -454,7 +454,7 @@ bar_tile_bit:
     shll $1, %eax
     decl %ecx
     jnz bar_tile_bit
-    addq $320, %rdi
+    addq $304, %rdi
     addq $2, %r15
     decl %r9d
     jnz bar_tile_row
