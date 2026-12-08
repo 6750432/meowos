@@ -991,7 +991,7 @@ exec_end:
 .equ exec_len, exec_end - exec_code
 
 
-msg_m1: .asciz "MeowOS v1.0 x86_64 M8c: CPU BMP decode\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M8c-b: JPEG SOF parse\n"
 msg_vga: .asciz "VGA 320x200x8 RLE\n"
 vga_rle:
     .word 8000,4
