@@ -24,7 +24,13 @@ $(BUILD)/user.bin: user/hello.S user/link.ld
 	$(LD) -m elf_x86_64 -T user/link.ld -nostdlib -o $(BUILD)/user.elf $(BUILD)/user.o
 	objcopy -O binary $(BUILD)/user.elf $@
 
-$(BUILD)/main.o: kernel/kmain64.S $(BUILD)/user.bin
+$(BUILD)/exec.bin: user/exec.S user/link.ld
+	@mkdir -p $(BUILD)
+	$(CC64) -c user/exec.S -o $(BUILD)/exec.o
+	$(LD) -m elf_x86_64 -T user/link.ld -nostdlib -o $(BUILD)/exec.elf $(BUILD)/exec.o
+	objcopy -O binary $(BUILD)/exec.elf $@
+
+$(BUILD)/main.o: kernel/kmain64.S $(BUILD)/user.bin $(BUILD)/exec.bin
 	@mkdir -p $(BUILD)
 	$(CC64) $(CFLAGS64) -c $< -o $@
 

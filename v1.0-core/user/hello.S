@@ -17,6 +17,8 @@ _start:
     jnz 1b
     jmp .Lparent
 .Lchild:
+    movl $11, %eax
+    int $0x80
     movl $1, %eax
     movl $1, %ebx
     lea cmsg(%rip), %rcx

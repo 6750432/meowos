@@ -98,11 +98,15 @@ kmain64:
     movb %ah, %al
     outb %al, $0x40
 
-    /* copy raw user hello to 0x180000 */
+    /* copy user images: hello 0x180000, exec 0x1C0000 */
     lea user_code(%rip), %rsi
     movl $0x180000, %edi
     movl $user_len, %ecx
     cld
+    rep movsb
+    lea exec_code(%rip), %rsi
+    movl $0x1C0000, %edi
+    movl $exec_len, %ecx
     rep movsb
 
     call sched_init
@@ -578,8 +582,8 @@ sys_exec:
     imull $P_SIZE, %eax
     lea procs(%rip), %rbx
     addq %rax, %rbx
-    movq $0x180000, P_RIP(%rbx)
-    movq $0x1A0000, P_RSP(%rbx)
+    movq $0x1C0000, P_RIP(%rbx)
+    movq $0x1D0000, P_RSP(%rbx)
     movq $0x2B, P_CS(%rbx)
     movq $0x33, P_SS(%rbx)
     movq $0x202, P_RFLAGS(%rbx)
@@ -791,17 +795,13 @@ user_code:
     .incbin "build/user.bin"
 user_end:
 .equ user_len, user_end - user_code
+exec_code:
+    .incbin "build/exec.bin"
+exec_end:
+.equ exec_len, exec_end - exec_code
 
-user_end:
-.equ user_len, user_end - user_code
 
-user_end:
-.equ user_len, user_end - user_code
-
-user_end:
-.equ user_len, user_end - user_code
-
-msg_m1: .asciz "MeowOS v1.0 x86_64 M5c: fork/exec\n"
+msg_m1: .asciz "MeowOS v1.0 x86_64 M5d: exec image\n"
 msg_pmm: .asciz "PMM "
 msg_exc: .asciz "EXC "
 
