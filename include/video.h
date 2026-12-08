@@ -10,5 +10,6 @@ u32 video_height(void);
 u32 video_pitch(void);
 void video_test(void);
 int video_play_fw_cfg(void);
+int video_netplay(void);
 
 #endif

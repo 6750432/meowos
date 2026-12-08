@@ -13,7 +13,7 @@
 
 static const char *BOOT_BANNER =
     "\n"
-    "  /\\_/\\   MeowOS 0.4\n"
+    "  /\\_/\\   MeowOS 0.5\n"
     " ( o.o )  a tiny pure-C operating system\n"
     "  > ^ <   with a MeowLang shell\n"
     "\n";

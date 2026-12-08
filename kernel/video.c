@@ -4,6 +4,8 @@
 #include "fwcfg.h"
 #include "heap.h"
 #include "timer.h"
+#include "net.h"
+#include "kstring.h"
 #include "types.h"
 
 #define VBE_INDEX 0x1CE
@@ -132,12 +134,14 @@ static void clear_screen(void) {
 
 static void draw_rgb332(const u8 *src, u32 w, u32 h, u32 y0) {
     volatile u32 *fb = (volatile u32 *)fb_addr;
-    u32 x, y;
-    for (y = 0; y < h * 2; y++) {
-        u32 sy = y / 2;
+    u32 x, y, sx = fb_w / w, sy = fb_h / h;
+    if (sx == 0) sx = 1;
+    if (sy == 0) sy = 1;
+    for (y = 0; y < h * sy; y++) {
+        u32 src_y = y / sy;
         volatile u32 *row = fb + (y0 + y) * fb_w;
-        for (x = 0; x < w * 2; x++) {
-            u8 c = src[sy * w + x / 2];
+        for (x = 0; x < w * sx; x++) {
+            u8 c = src[src_y * w + x / sx];
             u32 r = (c >> 5) & 7;
             u32 g = (c >> 2) & 7;
             u32 b = c & 3;
@@ -190,7 +194,7 @@ int video_play_fw_cfg(void) {
     for (i = 0; i < frames; i++) {
         u32 target;
         fw_cfg_read_block(frame, frame_size);
-        draw_rgb332(frame, width, height, (fb_h - height * 2) / 2);
+        draw_rgb332(frame, width, height, (fb_h - height * (fb_h / height)) / 2);
         target = start + ((i + 1) * 100u) / fps;
         while (timer_ticks() < target) {
             int c = keyboard_getchar();
@@ -204,5 +208,75 @@ int video_play_fw_cfg(void) {
     kfree(frame);
     console_clear();
     console_printf("play: done (%u frames, %ux%u @ %u fps)\n", frames, width, height, fps);
+    return 1;
+}
+
+
+int video_netplay(void) {
+    u8 meta[32];
+    u8 pkt[1600];
+    u8 *frame;
+    u8 got[64];
+    u32 width, height, frame_size, frames, fps, current = 0, count = 0, total = 0;
+    u32 start;
+    int n, tries;
+    static const u8 hello[] = "MEOWHELLO";
+
+    if (!net_init()) {
+        console_write("netplay: RTL8139 not found\n");
+        return 0;
+    }
+    {
+        int hs = udp_send(hello, sizeof(hello) - 1);
+        console_printf("netplay: hello=%d\n", hs);
+    }
+    start = timer_ticks();
+    for (tries = 0; tries < 3000; tries++) {
+        n = udp_recv(meta, sizeof(meta));
+        if (n >= 20 && meta[0] == 'M' && meta[1] == 'B' && meta[2] == 'M' && meta[3] == '1') break;
+        if (timer_ticks() - start > 1000) break;
+    }
+    if (n < 20 || meta[0] != 'M') {
+        console_write("netplay: no host bridge (start tools/netbridge.py)\n");
+        return 0;
+    }
+    width = le16(meta + 4); height = le16(meta + 6);
+    fps = meta[8]; frame_size = le32(meta + 12); frames = le32(meta + 16);
+    if (width == 0 || width > 320 || height == 0 || height > 200 ||
+        frame_size != width * height || fps == 0) {
+        console_write("netplay: bad meta\n");
+        return 0;
+    }
+    frame = (u8 *)kmalloc(frame_size);
+    if (frame == NULL) { console_write("netplay: oom\n"); return 0; }
+    kmemset(got, 0, sizeof(got));
+    clear_screen();
+    start = timer_ticks();
+    while (current < frames) {
+        n = udp_recv(pkt, sizeof(pkt));
+        if (n >= 12 && pkt[0] == 'M' && pkt[1] == 'B' && pkt[2] == 'P' && pkt[3] == '1') {
+            u32 fid = le16(pkt + 4), idx = le16(pkt + 6), tot = le16(pkt + 8), len = le16(pkt + 10);
+            if (fid != current || total == 0) {
+                current = fid; count = 0; total = tot;
+                kmemset(got, 0, sizeof(got));
+            }
+            if (tot <= 64 && idx < tot && len <= 1188 && !got[idx]) {
+                kmemcpy(frame + idx * 1188, pkt + 12, len);
+                got[idx] = 1; count++;
+            }
+            if (total && count == total) {
+                draw_rgb332(frame, width, height, (fb_h - height * (fb_h / height)) / 2);
+                current++;
+                count = 0;
+                kmemset(got, 0, sizeof(got));
+                total = 0;
+            }
+        }
+        if (keyboard_getchar() == 27) break;
+        if (timer_ticks() - start > 3000 && current == 0) break;
+    }
+    kfree(frame);
+    console_clear();
+    console_printf("netplay: done (%u/%u frames)\n", current, frames);
     return 1;
 }
