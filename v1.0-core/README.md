@@ -109,6 +109,22 @@ AAAAAAABBBBBBBB...
 
 还没做 fork/exec、独立 PML4、wait喵。
 
+## M5b：spawn 风格进程加载（已完成）
+
+- syscall 10 `spawn`：找空闲进程槽；
+- 新进程 RIP=`0x180000`，RSP=`0x1B0000`，PID 自增；
+- 父进程返回子 PID，子进程从用户程序入口开始跑；
+- 抢占式 PIT 继续切换。
+
+串口：
+
+```text
+MeowOS v1.0 x86_64 M5: preemptive tasks
+PPPPPPCCCCCCPPPPPPCCCCCC...
+```
+
+这是 spawn 风格，不是真正复制当前上下文的 fork；也没有 exec 换镜像喵。
+
 ## 还没做
 
 - 多进程调度；

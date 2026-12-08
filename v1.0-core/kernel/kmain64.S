@@ -306,6 +306,8 @@ syscall_entry:
     je sys_readdir
     cmpl $9, %eax
     je sys_seek
+    cmpl $10, %eax
+    je sys_spawn
     cmpl $13, %eax
     je sys_getpid
     movq $-1, %rax
@@ -531,6 +533,31 @@ sys_exit:
     hlt
     jmp sys_exit
 
+sys_spawn:
+    lea procs(%rip), %rbx
+    movl $0, %ecx
+1:  cmpl $4, %ecx
+    jae 9f
+    movl %ecx, %eax
+    imull $P_SIZE, %eax
+    leaq (%rbx,%rax), %r10
+    cmpq $0, P_USED(%r10)
+    je 2f
+    incl %ecx
+    jmp 1b
+2:  movq $1, P_USED(%r10)
+    movq next_pid(%rip), %rax
+    movq %rax, P_PID(%r10)
+    incq next_pid(%rip)
+    movq $0x180000, P_RIP(%r10)
+    movq $0x2B, P_CS(%r10)
+    movq $0x202, P_RFLAGS(%r10)
+    movq $0x1B0000, P_RSP(%r10)
+    movq $0x33, P_SS(%r10)
+    iretq
+9:  movq $-1, %rax
+    iretq
+
 sys_getpid:
     movl cur_proc(%rip), %eax
     imull $P_SIZE, %eax
@@ -665,16 +692,8 @@ sched_init:
     movq $0x202, P_RFLAGS(%rbx)
     movq $0x1A0000, P_RSP(%rbx)
     movq $0x33, P_SS(%rbx)
-    /* process 1 */
-    lea procs+176(%rip), %rbx
-    movq $1, P_USED(%rbx)
-    movq $2, P_PID(%rbx)
-    movq $0x180000, P_RIP(%rbx)
-    movq $0x2B, P_CS(%rbx)
-    movq $0x202, P_RFLAGS(%rbx)
-    movq $0x1B0000, P_RSP(%rbx)
-    movq $0x33, P_SS(%rbx)
     movl $0, cur_proc(%rip)
+    movq $2, next_pid(%rip)
     ret
 
 isr_common:
@@ -819,6 +838,7 @@ isr_table:
 .align 16
 procs: .skip 704
 cur_proc: .skip 4
+next_pid: .skip 8
 timer_frame: .skip 8
 .align 16
 idt: .skip 4096
