@@ -212,14 +212,33 @@ int video_play_fw_cfg(void) {
 }
 
 
+static void draw_title(const char *s) {
+    volatile u32 *fb = (volatile u32 *)fb_addr;
+    const u8 *font = (const u8 *)0x4000;
+    u32 x, y, i;
+    for (y = 0; y < 60; y++)
+        for (x = 0; x < fb_w; x++) fb[y * fb_w + x] = 0;
+    for (i = 0; s[i] && i < 40; i++) {
+        const u8 *g = font + (u8)s[i] * 16;
+        for (y = 0; y < 16; y++) {
+            for (x = 0; x < 8; x++) {
+                if (g[y] & (0x80u >> x))
+                    fb[(16 + y) * fb_w + 8 + i * 8 + x] = 0xE0B7FF;
+            }
+        }
+    }
+}
+
 int video_netplay(void) {
     u8 meta[32];
     u8 pkt[1600];
     u8 *frame;
     u8 got[64];
+    char title[41];
     u32 width, height, frame_size, frames, fps, current = 0, count = 0, total = 0;
+    u32 last_packet = 0;
     u32 start;
-    int n, tries;
+    int n;
     static const u8 hello[] = "MEOWHELLO";
 
     if (!net_init()) {
@@ -231,9 +250,11 @@ int video_netplay(void) {
         console_printf("netplay: hello=%d\n", hs);
     }
     start = timer_ticks();
-    for (tries = 0; tries < 3000; tries++) {
+    title[0] = '\0';
+    for (;;) {
         n = udp_recv(meta, sizeof(meta));
-        if (n >= 20 && meta[0] == 'M' && meta[1] == 'B' && meta[2] == 'M' && meta[3] == '1') break;
+        if (n >= 20 && meta[0] == 'M' && meta[1] == 'B' && meta[2] == 'M' &&
+            (meta[3] == '1' || meta[3] == '2')) break;
         if (timer_ticks() - start > 1000) break;
     }
     if (n < 20 || meta[0] != 'M') {
@@ -242,6 +263,11 @@ int video_netplay(void) {
     }
     width = le16(meta + 4); height = le16(meta + 6);
     fps = meta[8]; frame_size = le32(meta + 12); frames = le32(meta + 16);
+    if (meta[3] == '2' && n >= 22) {
+        u32 tl = le16(meta + 20);
+        if (tl > 40) tl = 40;
+        kmemcpy(title, meta + 22, tl); title[tl] = '\0';
+    }
     if (width == 0 || width > 320 || height == 0 || height > 200 ||
         frame_size != width * height || fps == 0) {
         console_write("netplay: bad meta\n");
@@ -251,9 +277,29 @@ int video_netplay(void) {
     if (frame == NULL) { console_write("netplay: oom\n"); return 0; }
     kmemset(got, 0, sizeof(got));
     clear_screen();
+    draw_title(title);
     start = timer_ticks();
-    while (current < frames) {
+    last_packet = timer_ticks();
+    while (frames == 0 || current < frames) {
         n = udp_recv(pkt, sizeof(pkt));
+        if (n >= 20 && pkt[0] == 'M' && pkt[1] == 'B' && pkt[2] == 'M' && pkt[3] == '1') {
+            width = le16(pkt + 4); height = le16(pkt + 6);
+            frame_size = le32(pkt + 12); frames = le32(pkt + 16);
+            current = 0; count = 0; total = 0; kmemset(got, 0, sizeof(got));
+            last_packet = timer_ticks();
+            continue;
+        }
+        if (n >= 22 && pkt[0] == 'M' && pkt[1] == 'B' && pkt[2] == 'M' && pkt[3] == '2') {
+            u32 tl = le16(pkt + 20);
+            if (tl > 40) tl = 40;
+            kmemcpy(title, pkt + 22, tl); title[tl] = '\0';
+            width = le16(pkt + 4); height = le16(pkt + 6);
+            frame_size = le32(pkt + 12); frames = le32(pkt + 16);
+            current = 0; count = 0; total = 0; kmemset(got, 0, sizeof(got));
+            draw_title(title);
+            last_packet = timer_ticks();
+            continue;
+        }
         if (n >= 12 && pkt[0] == 'M' && pkt[1] == 'B' && pkt[2] == 'P' && pkt[3] == '1') {
             u32 fid = le16(pkt + 4), idx = le16(pkt + 6), tot = le16(pkt + 8), len = le16(pkt + 10);
             if (fid != current || total == 0) {
@@ -272,8 +318,10 @@ int video_netplay(void) {
                 total = 0;
             }
         }
+        if (n >= 0) last_packet = timer_ticks();
         if (keyboard_getchar() == 27) break;
         if (timer_ticks() - start > 3000 && current == 0) break;
+        if (current > 0 && timer_ticks() - last_packet > 500) break;
     }
     kfree(frame);
     console_clear();

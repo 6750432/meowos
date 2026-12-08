@@ -77,7 +77,7 @@ static void cmd_help(void) {
 
 static void cmd_about(void) {
     console_set_color(COLOR_CYAN);
-    console_write("MeowOS 0.5 / 喵OS 0.5\n");
+    console_write("MeowOS 0.6 / 喵OS 0.6\n");
     console_set_color(COLOR_GREEN);
     console_write("  A tiny 32-bit x86 operating system written in freestanding C.\n");
     console_write("  一个用纯 C 写的 32 位小操作系统，壳子是喵言喵语喵。\n");

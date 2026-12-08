@@ -3,7 +3,7 @@ LD      := ld
 QEMU    ?= qemu-system-i386
 NM      := nm
 BUILD   := build
-VERSION := 0.5.0
+VERSION := 0.6.0
 DISTDIR := dist/meowos-$(VERSION)
 
 HOST_IP ?= $(shell ip -4 -o addr show scope global 2>/dev/null | awk 'NR==1{split($$4,a,"/"); print a[1]}')
@@ -111,7 +111,7 @@ iso: $(BUILD)/meowos.elf
 	@command -v mformat >/dev/null 2>&1 || { echo "need mtools (mformat)"; exit 1; }
 	@mkdir -p $(BUILD)/iso/boot/grub
 	cp $(BUILD)/meowos.elf $(BUILD)/iso/boot/meowos.elf
-	printf 'set timeout=3\nset default=0\nmenuentry "MeowOS 0.5 (live)" {\n  multiboot /boot/meowos.elf\n  boot\n}\nmenuentry "Reboot" {\n  reboot\n}\n' \
+	printf 'set timeout=3\nset default=0\nmenuentry "MeowOS 0.6 (live)" {\n  multiboot /boot/meowos.elf\n  boot\n}\nmenuentry "Reboot" {\n  reboot\n}\n' \
 		> $(BUILD)/iso/boot/grub/grub.cfg
 	grub-mkrescue -o $(BUILD)/meowos.iso $(BUILD)/iso
 	@echo "built $(BUILD)/meowos.iso"
