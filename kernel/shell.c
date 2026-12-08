@@ -7,6 +7,7 @@
 #include "lang.h"
 #include "pkg.h"
 #include "video.h"
+#include "tube.h"
 #include "timer.h"
 #include "types.h"
 
@@ -64,6 +65,7 @@ static void cmd_help(void) {
     console_write("  video, 视频测试        VBE 640x480 test\n");
     console_write("  play, 看视频           play fw_cfg MWV1 stream\n");
     console_write("  netplay, 联网看        play MWV1 over UDP\n");
+    console_write("  tube, 喵管             MeowTube UI\n");
     console_write("  clear, 清屏            clear the screen\n");
     console_write("  uptime, 时间           show ticks\n");
     console_write("  mem, 内存              heap usage\n");
@@ -77,7 +79,7 @@ static void cmd_help(void) {
 
 static void cmd_about(void) {
     console_set_color(COLOR_CYAN);
-    console_write("MeowOS 0.8 / 喵OS 0.8\n");
+    console_write("MeowOS 0.9 / 喵OS 0.9\n");
     console_set_color(COLOR_GREEN);
     console_write("  A tiny 32-bit x86 operating system written in freestanding C.\n");
     console_write("  一个用纯 C 写的 32 位小操作系统，壳子是喵言喵语喵。\n");
@@ -528,6 +530,9 @@ static void execute_line(char *line) {
         handled = 1;
     } else if (kstrcmp(command, "netplay") == 0 || kstrcmp(command, "联网看") == 0) {
         video_netplay();
+        handled = 1;
+    } else if (kstrcmp(command, "tube") == 0 || kstrcmp(command, "喵管") == 0) {
+        tube_run();
         handled = 1;
     } else if (kstrcmp(command, "edit") == 0 || kstrcmp(command, "写") == 0) {
         cmd_edit(args);

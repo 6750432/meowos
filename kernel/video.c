@@ -150,6 +150,8 @@ static void draw_rgb332(const u8 *src, u32 w, u32 h, u32 y0) {
     }
 }
 
+static void draw_title(const char *s);
+
 int video_play_fw_cfg(void) {
     u8 hdr[32];
     u16 key;
@@ -211,6 +213,7 @@ int video_play_fw_cfg(void) {
     }
 
     clear_screen();
+    draw_title("MeowTube LOCAL");
     start = timer_ticks();
     for (i = 0; i < frames; i++) {
         u32 target;
@@ -301,7 +304,7 @@ int video_netplay(void) {
     if (frame == NULL) { console_write("netplay: oom\n"); return 0; }
     kmemset(got, 0, sizeof(got));
     clear_screen();
-    draw_title(title);
+    draw_title(title[0] ? title : "MeowTube NETPLAY");
     start = timer_ticks();
     last_packet = timer_ticks();
     while (frames == 0 || current < frames) {
