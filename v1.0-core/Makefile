@@ -18,7 +18,7 @@ $(BUILD)/entry64.o: boot/entry64.S
 	@mkdir -p $(BUILD)
 	$(CC64) -c $< -o $@
 
-$(BUILD)/main.o: kernel/main.c include/types.h
+$(BUILD)/main.o: kernel/kmain64.S
 	@mkdir -p $(BUILD)
 	$(CC64) $(CFLAGS64) -c $< -o $@
 
