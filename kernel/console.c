@@ -66,6 +66,40 @@ int serial_read(void) {
 
 /* ------------------------------------------------------------ VGA 喵 */
 
+/* 二次元柔和配色：深蓝夜空、樱花粉、薄荷绿、天空蓝、薰衣草紫喵。
+ * VGA DAC 是 6 位分量（0..63），不是 8 位喵。 */
+static const u8 anime_palette[16][3] = {
+    { 8, 10, 22},   /* 0  deep navy       */
+    {27, 32, 54},   /* 1  periwinkle      */
+    {32, 56, 44},   /* 2  mint            */
+    {32, 54, 63},   /* 3  sky             */
+    {63, 31, 42},   /* 4  sakura          */
+    {50, 38, 63},   /* 5  lavender        */
+    {63, 46, 31},   /* 6  peach           */
+    {61, 57, 53},   /* 7  cream           */
+    {27, 27, 38},   /* 8  muted purple    */
+    {42, 46, 63},   /* 9  bright periwinkle */
+    {42, 63, 52},   /* 10 bright mint     */
+    {42, 58, 63},   /* 11 bright sky      */
+    {63, 42, 50},   /* 12 bright sakura   */
+    {56, 45, 63},   /* 13 bright lavender */
+    {63, 58, 42},   /* 14 pastel yellow   */
+    {63, 61, 63}    /* 15 near white      */
+};
+
+static void vga_set_anime_palette(void) {
+    u32 i;
+    (void)inb(0x3DA);
+    /* QEMU/真实 VGA 的 DAC 组合在 256 项回绕时最稳，干脆填满整张表喵。 */
+    for (i = 0; i < 256; i++) {
+        const u8 *c = anime_palette[i & 15];
+        outb(0x3C8, (u8)i);
+        outb(0x3C9, c[0]);
+        outb(0x3C9, c[1]);
+        outb(0x3C9, c[2]);
+    }
+}
+
 static void vga_move_cursor(void) {
     u16 pos = (u16)(cursor_row * VGA_WIDTH + cursor_col);
     outb(0x3D4, 0x0F);
@@ -128,6 +162,7 @@ static void vga_putc(char c) {
 
 void console_init(void) {
     serial_init();
+    vga_set_anime_palette();
     serial_length = 0;
     cursor_row = 0;
     cursor_col = 0;

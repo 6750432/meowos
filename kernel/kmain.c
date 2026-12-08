@@ -22,7 +22,7 @@ void kernel_main(u32 magic, void *mbi) {
     (void)mbi;
 
     console_init();
-    console_set_color(COLOR_CYAN);
+    console_set_color(COLOR_PINK);
     console_write(BOOT_BANNER);
     console_set_color(COLOR_GREEN);
     console_write("喵OS：一台会喵的电脑喵。\n");

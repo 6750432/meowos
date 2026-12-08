@@ -7,6 +7,7 @@
 #define COLOR_GREEN 0x0A
 #define COLOR_CYAN 0x0B
 #define COLOR_RED 0x0C
+#define COLOR_PINK 0x0D
 #define COLOR_YELLOW 0x0E
 #define COLOR_WHITE 0x0F
 

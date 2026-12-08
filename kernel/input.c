@@ -20,7 +20,7 @@ int input_getchar(void) {
 int input_readline(char *buffer, u32 size, const char *prompt) {
     u32 length = 0;
 
-    console_set_color(COLOR_CYAN);
+    console_set_color(COLOR_PINK);
     console_write(prompt);
     console_set_color(COLOR_GREEN);
 
@@ -63,7 +63,7 @@ int input_readline(char *buffer, u32 size, const char *prompt) {
 
         if (c == 12) { /* Ctrl-L */
             console_clear();
-            console_set_color(COLOR_CYAN);
+            console_set_color(COLOR_PINK);
             console_write(prompt);
             console_set_color(COLOR_GREEN);
             {
