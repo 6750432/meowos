@@ -1,0 +1,2 @@
+say "MeowOS says hello!" meow
+say "This program is stored in the RAM filesystem." meow

@@ -1,0 +1,128 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "MeowLang",
+  "scopeName": "source.meowlang",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#builtins"
+    },
+    {
+      "include": "#meow"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "match": "悄悄话.*$",
+          "name": "comment.line.meowlang"
+        },
+        {
+          "match": "#.*$",
+          "name": "comment.line.number-sign.meowlang"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "begin": "\"",
+          "end": "\"",
+          "name": "string.quoted.double.meowlang",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.meowlang"
+            },
+            {
+              "begin": "\\{",
+              "end": "\\}",
+              "name": "meta.interpolation.meowlang",
+              "patterns": [
+                {
+                  "include": "$self"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "begin": "'",
+          "end": "'",
+          "name": "string.quoted.single.meowlang",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.meowlang"
+            },
+            {
+              "begin": "\\{",
+              "end": "\\}",
+              "name": "meta.interpolation.meowlang",
+              "patterns": [
+                {
+                  "include": "$self"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "match": "\\b\\d+(\\.\\d+)?\\b",
+          "name": "constant.numeric.meowlang"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "match": "(?:如果|不然如果|不然|只要|每个|重复|喵法|回|停|继续|记住|说|是|变成|在|里|次|并且|或者|不|真|假|喵无|let|var|say|print|if|elif|else|while|for|foreach|in|repeat|times|fn|func|function|return|break|continue|true|false|nil|null|and|or|not|is)",
+          "name": "keyword.control.meowlang"
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "match": "(?:长|范围|整|小数|字|类型|推|弹|插|删|排|反|合|切|含|键|值|和|最大|最小|绝对值|四舍五入|随机|喵叫)",
+          "name": "support.function.builtin.meowlang"
+        }
+      ]
+    },
+    "meow": {
+      "patterns": [
+        {
+          "match": "喵+[!！~～。.？?]*|\\bmeow\\b|;",
+          "name": "keyword.other.terminator.meowlang"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "match": "==|!=|>=|<=|\\*\\*|//|&&|\\|\\||[+\\-*/%<>=!]",
+          "name": "keyword.operator.meowlang"
+        }
+      ]
+    }
+  }
+}

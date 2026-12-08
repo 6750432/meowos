@@ -1,0 +1,36 @@
+{
+  "name": "meowos-meowlang",
+  "displayName": "喵OS MeowLang",
+  "description": "喵OS / 喵言喵语的语法高亮喵",
+  "version": "1.0.0",
+  "publisher": "meowos",
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "meowlang",
+        "aliases": [
+          "MeowLang",
+          "喵言喵语"
+        ],
+        "extensions": [
+          ".meow",
+          ".miao"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "meowlang",
+        "scopeName": "source.meowlang",
+        "path": "./syntaxes/meowlang.tmLanguage.json"
+      }
+    ]
+  }
+}

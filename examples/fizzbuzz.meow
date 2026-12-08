@@ -1,0 +1,9 @@
+repeat 30 times meow
+    if i % 15 == 0 meow
+        say "MeowPurr" meow
+    else if i % 3 == 0 meow
+        say "Meow" meow
+    else if i % 5 == 0 meow
+        say "Purr" meow
+    else meow
+        say i meow

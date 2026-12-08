@@ -1,0 +1,12 @@
+let cats = [
+    {"name": "Mimi", "age": 3},
+    {"name": "Daju", "age": 5}
+] meow
+
+fn greet(cat) meow
+    return "I am " + cat["name"] + ", " + str(cat["age"]) + " years old." meow
+
+for cat in cats meow
+    say greet(cat) meow
+
+say "Average age: " + str((cats[0]["age"] + cats[1]["age"]) / 2) meow

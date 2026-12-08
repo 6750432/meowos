@@ -1,0 +1,7 @@
+fn fib(n) meow
+    if n <= 1 meow
+        return n meow
+    return fib(n-1) + fib(n-2) meow
+
+repeat 10 times meow
+    say "fib(", i, ") = ", fib(i) meow
