@@ -287,19 +287,70 @@ IRQ 46
 IRQ 47
 
 syscall_entry:
-    /* user: eax=1, ebx=ptr, ecx=len */
-    movl %ebx, %esi
-    movl %ecx, %r8d
+    cmpl $1, %eax
+    je sys_write
+    cmpl $2, %eax
+    je sys_exit
+    cmpl $3, %eax
+    je sys_open
+    cmpl $4, %eax
+    je sys_read
+    cmpl $5, %eax
+    je sys_close
+    movq $-1, %rax
+    iretq
+
+sys_write:
+    movl %edx, %r8d
+    movl %edx, %r9d
+    movl %ecx, %esi
 1:  testl %r8d, %r8d
-    jz 3f
+    jz 2f
     movzbl (%rsi), %eax
     call serial_putc
     incq %rsi
     decl %r8d
     jmp 1b
-3:  cli
+2:  movl %r9d, %eax
+    iretq
+
+sys_open:
+    movl %ebx, %edi
+    lea vfs_name(%rip), %rsi
+    movl $10, %ecx
+    cld
+    repe cmpsb
+    jne 1f
+    movl $3, %eax
+    iretq
+1:  movq $-1, %rax
+    iretq
+
+sys_read:
+    cmpl $3, %ebx
+    jne 1f
+    movl %edx, %r8d
+    cmpl $vfs_len, %r8d
+    jbe 2f
+    movl $vfs_len, %r8d
+2:  movl %ecx, %edi
+    lea vfs_data(%rip), %rsi
+    movl %r8d, %ecx
+    cld
+    rep movsb
+    movl %r8d, %eax
+    iretq
+1:  movq $-1, %rax
+    iretq
+
+sys_close:
+    xorl %eax, %eax
+    iretq
+
+sys_exit:
+    cli
     hlt
-    jmp 3b
+    jmp sys_exit
 
 isr_common:
     movq (%rsp), %rax
@@ -351,17 +402,36 @@ irq_eoi:
 .section .rodata
 .align 8
 user_code:
-    .byte 0xB8,0x01,0x00,0x00,0x00      /* mov eax,1 */
-    .byte 0xBB,0x20,0x00,0x18,0x00      /* mov ebx,0x180020 */
-    .byte 0xB9,0x0B,0x00,0x00,0x00      /* mov ecx,11 */
+    .byte 0xB8,0x03,0x00,0x00,0x00      /* mov eax,3 (open) */
+    .byte 0xBB,0x00,0x01,0x18,0x00      /* mov ebx,0x180100 */
+    .byte 0x31,0xC9                      /* xor ecx,ecx */
+    .byte 0xCD,0x80                      /* int 0x80 */
+    .byte 0x89,0xC3                      /* mov ebx,eax */
+    .byte 0xB8,0x04,0x00,0x00,0x00      /* mov eax,4 (read) */
+    .byte 0xB9,0x00,0x10,0x18,0x00      /* mov ecx,0x181000 */
+    .byte 0xBA,0x40,0x00,0x00,0x00      /* mov edx,64 */
+    .byte 0xCD,0x80                      /* int 0x80 */
+    .byte 0x89,0xC2                      /* mov edx,eax */
+    .byte 0xB8,0x01,0x00,0x00,0x00      /* mov eax,1 (write) */
+    .byte 0xBB,0x01,0x00,0x00,0x00      /* mov ebx,1 */
+    .byte 0xB9,0x00,0x10,0x18,0x00      /* mov ecx,0x181000 */
+    .byte 0xCD,0x80                      /* int 0x80 */
+    .byte 0xB8,0x02,0x00,0x00,0x00      /* mov eax,2 (exit) */
     .byte 0xCD,0x80                      /* int 0x80 */
     .byte 0xEB,0xFE                      /* jmp $ */
-    .fill 13,1,0x90
-    .ascii "USER HELLO\n"
+    .fill (0x100 - (. - user_code)),1,0x90
+user_path:
+    .asciz "hello.txt"
 user_end:
 .equ user_len, user_end - user_code
 
-msg_m1: .asciz "MeowOS v1.0 x86_64 M2: ring3 + int 0x80\n"
+user_end:
+.equ user_len, user_end - user_code
+
+vfs_name: .asciz "hello.txt"
+vfs_data: .ascii "Hello from MeowFS VFS!\n"
+vfs_len = . - vfs_data
+msg_m1: .asciz "MeowOS v1.0 x86_64 M3: VFS syscalls\n"
 msg_pmm: .asciz "PMM "
 msg_exc: .asciz "EXC "
 

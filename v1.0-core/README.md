@@ -17,7 +17,7 @@
 - higher-half alias；
 - bump 物理页分配器。
 
-## M2：ring3 + syscall（已完成）
+## M2：ring3 + syscall
 
 - GDT 用户 code/data 项；
 - TSS RSP0=0x90000；
@@ -26,27 +26,54 @@
 - 用户栈 `0x1A0000`；
 - `iretq` 进 CPL3；
 - `int 0x80` 门，DPL=3；
-- `syscall_entry` 读取 `eax/ebx/ecx`，打印用户字符串。
+- `syscall_entry` 可返回。
+
+## M3：最小 VFS（已完成）
+
+内核里有一个只读 RAM 文件喵：
+
+```text
+hello.txt: "Hello from MeowFS VFS!
+"
+```
+
+syscall ABI喵：
+
+| eax | 调用 | 参数 | 返回 |
+|---:|---|---|---|
+| 1 | write | ebx=fd, ecx=buf, edx=len | len |
+| 2 | exit | - | 不返回 |
+| 3 | open | ebx=path, ecx=flags | fd |
+| 4 | read | ebx=fd, ecx=buf, edx=len | len |
+| 5 | close | ebx=fd | 0 |
+
+用户态裸机器码程序喵：
+
+1. `open("hello.txt")`
+2. `read(fd, 0x181000, 64)`
+3. `write(1, 0x181000, len)`
+4. `exit()`
 
 串口实测喵：
 
 ```text
 MeowBoot 0.9
-MeowOS v1.0 x86_64 M2: ring3 + int 0x80
+MeowOS v1.0 x86_64 M3: VFS syscalls
 PMM 00300000
-USER HELLO
+Hello from MeowFS VFS!
 ```
 
-用户代码是裸机器码字节，内核是纯汇编，不链 C/libc喵。
+用户代码和内核都是纯汇编/裸机器码，不链 C/libc喵。
 
 ## 还没做
 
-- syscall 返回 / exit；
 - 多进程调度；
+- 可写文件系统/目录/持久化；
+- 用户态 libc；
 - 真 higher-half 重链接；
 - 4 KiB 页表 far jump 修复；
 - 异常完整栈帧；
-- VFS / 用户态 libc / 应用。
+- CPU 软解 H.264/AAC。
 
 ## 构建 / 运行
 
