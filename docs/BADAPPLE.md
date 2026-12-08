@@ -73,6 +73,15 @@ tools/badapple2barle.py
 - 音频先启动，视频按 PIT 追帧；
 - 先静音跑通画面，再开音频。
 
+## 当前状态（WIP）
+
+- `tools/badapple2barle.py --synthetic`：120 帧 320×192 1bpp，约 42 KB；
+- BAR1 + 16×16 dirty tile；
+- 内核 ATA LBA0 读取 64 KiB；
+- `bar_play` 脏 tile 解码到 VGA；
+- QEMU 串口已进入 `BAR1 dirty player`；
+- 合成画面还有横条纹伪影，未跑全曲、未上音频。
+
 ## 验收
 
 1. 合成剪影 10 秒：QEMU 画面连续；

@@ -100,12 +100,29 @@ kmain64:
 
     call ata_init
     testl %eax, %eax
-    jz 9f
+    jz ata_none
+    /* read 64 KiB from LBA0 */
+    xorl %r8d, %r8d
+    lea bar_buf(%rip), %rsi
+ata_load_loop:
+    movl %r8d, %edi
+    call ata_read_sector
+    testl %eax, %eax
+    jz ata_none
+    addq $512, %rsi
+    incl %r8d
+    cmpl $128, %r8d
+    jb ata_load_loop
+    cmpl $0x31524142, bar_buf(%rip)
+    jne ata_read_vfs
+    call bar_play
+    jmp ata_done
+ata_read_vfs:
     movl $8, %edi
     lea ata_buf(%rip), %rsi
     call ata_read_sector
     testl %eax, %eax
-    jz 9f
+    jz ata_none
     lea msg_ata(%rip), %rsi
     call serial_puts
     lea ata_buf(%rip), %rdi
@@ -123,10 +140,11 @@ kmain64:
     rep movsq
     lea vfs_sizes(%rip), %rdi
     movl $512, 16(%rdi)
-    jmp 8f
-9:  lea msg_nodisk(%rip), %rsi
+    jmp ata_done
+ata_none:
+    lea msg_nodisk(%rip), %rsi
     call serial_puts
-8:
+ata_done:
     /* copy user images: hello 0x180000, exec 0x1C0000 */
     lea user_code(%rip), %rsi
     movl $0x180000, %edi
@@ -346,6 +364,165 @@ video_rle:
     rep stosb
     jmp 1b
 2:  ret
+
+/* ---------------- BAR1 dirty-tile player ---------------- */
+bar_play:
+    /* clear VGA before dirty-all first frame */
+    movl $0xA0000, %edi
+    xorl %eax, %eax
+    movl $64000, %ecx
+    cld
+    rep stosb
+    /* palette: 0 black, 15 white */
+    movw $0x3C8, %dx
+    xorl %eax, %eax
+    outb %al, %dx
+    movw $0x3C9, %dx
+    xorl %eax, %eax
+    outb %al, %dx
+    outb %al, %dx
+    outb %al, %dx
+    movw $0x3C8, %dx
+    movb $15, %al
+    outb %al, %dx
+    movw $0x3C9, %dx
+    movb $63, %al
+    outb %al, %dx
+    outb %al, %dx
+    outb %al, %dx
+
+    lea bar_buf(%rip), %r12
+    movzwl 10(%r12), %r14d      /* frames */
+    addq $16, %r12              /* frame pointer */
+    lea msg_bar(%rip), %rsi
+    call serial_puts
+
+bar_frame:
+    testl %r14d, %r14d
+    jz bar_done
+    movzwl 0(%r12), %r13d       /* repeat */
+    movzbl 2(%r12), %r9d        /* mode */
+    addq $4, %r12
+    testl %r9d, %r9d
+    jz bar_full
+
+    /* dirty: 30-byte bitset at r12, tile data after */
+    lea 30(%r12), %r15
+    xorl %r8d, %r8d
+bar_tile_loop:
+    cmpl $240, %r8d
+    jae bar_tile_end
+    movl %r8d, %eax
+    movl %eax, %ecx
+    shrl $3, %eax
+    andl $7, %ecx
+    lea bar_buf(%rip), %rsi
+    /* frame bitset is at r12, not bar_buf */
+    movzbl (%r12,%rax), %edx
+    movl $7, %eax
+    subl %ecx, %eax
+    movl %eax, %ecx
+    shrl %cl, %edx
+    testb $1, %dl
+    jz bar_tile_next
+
+    /* tile x = idx % 20, y = idx / 20 */
+    movl %r8d, %eax
+    xorl %edx, %edx
+    movl $20, %ecx
+    divl %ecx
+    movl %eax, %r10d            /* y */
+    movl %edx, %r11d            /* x */
+    imull $16, %r10d
+    addl $4, %r10d
+    imull $320, %r10d
+    imull $16, %r11d
+    addl %r11d, %r10d
+    lea 0xA0000(%r10), %rdi
+
+    movl $16, %r9d
+bar_tile_row:
+    movzwl 0(%r15), %eax
+    movl $16, %ecx
+bar_tile_bit:
+    testl $0x8000, %eax
+    jz 1f
+    movb $15, (%rdi)
+    jmp 2f
+1:  movb $0, (%rdi)
+2:  incq %rdi
+    shll $1, %eax
+    decl %ecx
+    jnz bar_tile_bit
+    addq $320, %rdi
+    addq $2, %r15
+    decl %r9d
+    jnz bar_tile_row
+bar_tile_next:
+    incl %r8d
+    jmp bar_tile_loop
+bar_tile_end:
+    movq %r15, %r12
+    jmp bar_frame_done
+
+bar_full:
+    /* clear VGA */
+    movl $0xA0000, %edi
+    xorl %eax, %eax
+    movl $64000, %ecx
+    cld
+    rep stosb
+    /* source r12, 40 bytes/row, 192 rows, dest y=4 */
+    movl $0xA0500, %edi
+    movl $192, %r9d
+bar_full_row:
+    movl $40, %ecx
+bar_full_byte:
+    movzbl (%r12), %eax
+    incq %r12
+    movl $8, %edx
+bar_full_bit:
+    testb $0x80, %al
+    jz 3f
+    movb $15, (%rdi)
+    jmp 4f
+3:  movb $0, (%rdi)
+4:  incq %rdi
+    shlb $1, %al
+    decl %edx
+    jnz bar_full_bit
+    decl %ecx
+    jnz bar_full_byte
+    addq $320-40, %rdi
+    decl %r9d
+    jnz bar_full_row
+    jmp bar_frame_done
+
+bar_frame_done:
+    /* delay for repeat count, 12fps */
+    movl %r13d, %r10d
+bar_delay_loop:
+    call tsc_wait
+    decl %r10d
+    jnz bar_delay_loop
+    decl %r14d
+    jmp bar_frame
+
+bar_done:
+    ret
+
+tsc_wait:
+    rdtsc
+    shlq $32, %rdx
+    orq %rdx, %rax
+    addq $250000000, %rax
+    movq %rax, %r8
+1:  rdtsc
+    shlq $32, %rdx
+    orq %rdx, %rax
+    cmpq %r8, %rax
+    jb 1b
+    ret
 
 /* ---------------- serial ---------------- */
 serial_init:
@@ -993,6 +1170,7 @@ exec_end:
 
 msg_m1: .asciz "MeowOS v1.0 x86_64 M8c-b: JPEG SOF parse\n"
 msg_vga: .asciz "VGA 320x200x8 RLE\n"
+msg_bar: .asciz "BAR1 dirty player\n"
 vga_rle:
     .word 8000,4
     .word 8000,12
@@ -1096,4 +1274,5 @@ next_page: .skip 8
 vfs_off: .skip 32
 vfs_data: .skip 4096
 ata_buf: .skip 512
+bar_buf: .skip 65536
 idt_desc: .skip 10
