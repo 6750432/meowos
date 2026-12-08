@@ -98,12 +98,21 @@ kmain64:
     movb %ah, %al
     outb %al, $0x40
 
+    call fw_cfg_try
+    testl %eax, %eax
+    jnz fw_loaded
     call ata_init
     testl %eax, %eax
     jz ata_none
     /* read 64 KiB from LBA0 */
     xorl %r8d, %r8d
     lea bar_buf(%rip), %rsi
+fw_loaded:
+    cmpl $0x31524142, bar_buf(%rip)
+    jne ata_none
+    call bar_play
+    jmp ata_done
+
 ata_load_loop:
     movl %r8d, %edi
     call ata_read_sector
@@ -364,6 +373,65 @@ video_rle:
     rep stosb
     jmp 1b
 2:  ret
+
+/* ---------------- fw_cfg BAR loader ---------------- */
+fw_cfg_try:
+    pushq %rbx
+    pushq %rcx
+    pushq %rdx
+    pushq %rsi
+    pushq %rdi
+    movw $0x510, %dx
+    movw $0x19, %ax
+    outw %ax, %dx
+    movw $0x511, %dx
+    xorl %ebx, %ebx
+    movl $4, %ecx
+1:  inb %dx, %al
+    movzbl %al, %eax
+    shll $8, %ebx
+    orl %eax, %ebx
+    loop 1b
+    /* ebx = entry count */
+    testl %ebx, %ebx
+    jz 9f
+2:  movw $0x511, %dx
+    lea fw_entry(%rip), %rdi
+    movl $64, %ecx
+3:  inb %dx, %al
+    stosb
+    loop 3b
+    lea fw_entry+8(%rip), %rsi
+    lea fw_name(%rip), %rdi
+    movl $12, %ecx
+    repe cmpsb
+    jne 4f
+    movzwl fw_entry+4(%rip), %eax
+    rolw $8, %ax
+    movl fw_entry(%rip), %ecx
+    bswap %ecx
+    testl %ecx, %ecx
+    jz 9f
+    cmpl $65536, %ecx
+    ja 9f
+    movw $0x510, %dx
+    outw %ax, %dx
+    movw $0x511, %dx
+    lea bar_buf(%rip), %rdi
+5:  inb %dx, %al
+    stosb
+    loop 5b
+    movl $1, %eax
+    jmp 8f
+4:  decl %ebx
+    jnz 2b
+9:  xorl %eax, %eax
+8:  popq %rdi
+    popq %rsi
+    popq %rdx
+    popq %rcx
+    popq %rbx
+    ret
 
 /* ---------------- BAR1 dirty-tile player ---------------- */
 bar_play:
@@ -1170,6 +1238,7 @@ exec_end:
 msg_m1: .asciz "MeowOS v1.0 x86_64 M8c-b: JPEG SOF parse\n"
 msg_vga: .asciz "VGA 320x200x8 RLE\n"
 msg_bar: .asciz "BAR1 dirty player\n"
+fw_name: .asciz "opt/meow/bar"
 vga_rle:
     .word 8000,4
     .word 8000,12
@@ -1274,4 +1343,5 @@ vfs_off: .skip 32
 vfs_data: .skip 4096
 ata_buf: .skip 512
 bar_buf: .skip 65536
+fw_entry: .skip 64
 idt_desc: .skip 10
