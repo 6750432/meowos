@@ -1,4 +1,4 @@
-MeowOS 0.6
+MeowOS 0.7
 A tiny pure-C operating system with a MeowLang shell.
 Try: ls, cat hello.meow, run hello.meow, pkg, help
 Programs: fib.meow, fizzbuzz.meow, cats.meow, 喵语.meow

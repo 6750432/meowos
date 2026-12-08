@@ -5,6 +5,7 @@
 #include "heap.h"
 #include "timer.h"
 #include "net.h"
+#include "audio.h"
 #include "kstring.h"
 #include "types.h"
 
@@ -134,14 +135,13 @@ static void clear_screen(void) {
 
 static void draw_rgb332(const u8 *src, u32 w, u32 h, u32 y0) {
     volatile u32 *fb = (volatile u32 *)fb_addr;
-    u32 x, y, sx = fb_w / w, sy = fb_h / h;
-    if (sx == 0) sx = 1;
-    if (sy == 0) sy = 1;
-    for (y = 0; y < h * sy; y++) {
-        u32 src_y = y / sy;
+    u32 x, y, scale = fb_w / w;
+    if (scale == 0) scale = 1;
+    for (y = 0; y < h * scale; y++) {
+        u32 src_y = y / scale;
         volatile u32 *row = fb + (y0 + y) * fb_w;
-        for (x = 0; x < w * sx; x++) {
-            u8 c = src[src_y * w + x / sx];
+        for (x = 0; x < w * scale; x++) {
+            u8 c = src[src_y * w + x / scale];
             u32 r = (c >> 5) & 7;
             u32 g = (c >> 2) & 7;
             u32 b = c & 3;
@@ -151,12 +151,15 @@ static void draw_rgb332(const u8 *src, u32 w, u32 h, u32 y0) {
 }
 
 int video_play_fw_cfg(void) {
-    u8 hdr[20];
+    u8 hdr[32];
     u16 key;
     u32 size;
     u32 width, height, frames, frame_size, fps;
-    u8 *frame;
+    u32 audio_rate = 0, audio_size = 0;
+    u8 *frame = NULL;
+    u8 *audio = NULL;
     u32 i, start;
+    int version;
 
     if (!video_init()) return 0;
     fb_addr = video_framebuffer();
@@ -168,9 +171,20 @@ int video_play_fw_cfg(void) {
         console_write("play: no fw_cfg video; pass -fw_cfg name=opt/meow/video,file=...\n");
         return 0;
     }
-    for (i = 0; i < sizeof(hdr); i++) hdr[i] = fw_cfg_read8();
-    if (hdr[0] != 'M' || hdr[1] != 'W' || hdr[2] != 'V' || hdr[3] != '1') {
-        console_write("play: bad MWV1 magic\n");
+    fw_cfg_read_block(hdr, 4);
+    if (hdr[0] != 'M' || hdr[1] != 'W' || hdr[2] != 'V') {
+        console_write("play: bad MWV magic\n");
+        return 0;
+    }
+    version = hdr[3] - '0';
+    if (version == 1) {
+        fw_cfg_read_block(hdr + 4, 16);
+    } else if (version == 2) {
+        fw_cfg_read_block(hdr + 4, 28);
+        audio_rate = le32(hdr + 20);
+        audio_size = le32(hdr + 24);
+    } else {
+        console_write("play: unsupported MWV version\n");
         return 0;
     }
     width = le16(hdr + 4);
@@ -180,7 +194,7 @@ int video_play_fw_cfg(void) {
     frames = le32(hdr + 16);
     if (hdr[9] != 0 || width == 0 || height == 0 || width > 320 || height > 200 ||
         frame_size != width * height || fps < 1 || fps > 60 || frames == 0) {
-        console_write("play: bad MWV1 header\n");
+        console_write("play: bad MWV header\n");
         return 0;
     }
     frame = (u8 *)kmalloc(frame_size);
@@ -188,13 +202,21 @@ int video_play_fw_cfg(void) {
         console_write("play: out of memory\n");
         return 0;
     }
+    if (audio_size > 0 && audio_size <= 65535) {
+        audio = (u8 *)kmalloc(audio_size);
+        if (audio != NULL) {
+            fw_cfg_read_block(audio, audio_size);
+            audio_play(audio, audio_size, audio_rate);
+        }
+    }
 
     clear_screen();
     start = timer_ticks();
     for (i = 0; i < frames; i++) {
         u32 target;
         fw_cfg_read_block(frame, frame_size);
-        draw_rgb332(frame, width, height, (fb_h - height * (fb_h / height)) / 2);
+        draw_rgb332(frame, width, height,
+                    (fb_h - height * (fb_w / width)) / 2);
         target = start + ((i + 1) * 100u) / fps;
         while (timer_ticks() < target) {
             int c = keyboard_getchar();
@@ -205,12 +227,14 @@ int video_play_fw_cfg(void) {
             hlt();
         }
     }
+    audio_stop();
+    if (audio != NULL) kfree(audio);
     kfree(frame);
     console_clear();
-    console_printf("play: done (%u frames, %ux%u @ %u fps)\n", frames, width, height, fps);
+    console_printf("play: done (%u frames, %ux%u @ %u fps%s)\n",
+                   frames, width, height, fps, audio != NULL ? ", audio" : "");
     return 1;
 }
-
 
 static void draw_title(const char *s) {
     volatile u32 *fb = (volatile u32 *)fb_addr;
@@ -311,7 +335,7 @@ int video_netplay(void) {
                 got[idx] = 1; count++;
             }
             if (total && count == total) {
-                draw_rgb332(frame, width, height, (fb_h - height * (fb_h / height)) / 2);
+                draw_rgb332(frame, width, height, (fb_h - height * (fb_w / width)) / 2);
                 current++;
                 count = 0;
                 kmemset(got, 0, sizeof(got));

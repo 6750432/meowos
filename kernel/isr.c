@@ -3,6 +3,7 @@
 #include "keyboard.h"
 #include "pic.h"
 #include "timer.h"
+#include "audio.h"
 #include "types.h"
 
 static const char *exception_names[32] = {
@@ -34,6 +35,9 @@ void isr_handler(registers_t *regs) {
     } else if (regs->int_no == 33) {
         keyboard_handler();
         pic_send_eoi(1);
+    } else if (regs->int_no == 37) {
+        audio_irq_handler();
+        pic_send_eoi(5);
     } else if (regs->int_no >= 40) {
         pic_send_eoi((u8)(regs->int_no - 40));
     } else if (regs->int_no >= 32) {

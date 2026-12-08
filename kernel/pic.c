@@ -27,7 +27,7 @@ void pic_remap(void) {
     io_wait();
 
     /* 只放行 IRQ0（PIT）和 IRQ1（键盘）喵 */
-    outb(PIC1_DATA, 0xFC);
+    outb(PIC1_DATA, 0xDC); /* IRQ0,1,5 */
     outb(PIC2_DATA, 0xFF);
 }
 
